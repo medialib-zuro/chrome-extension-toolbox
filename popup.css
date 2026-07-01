@@ -264,6 +264,43 @@ textarea[readonly] {
   line-height: 1.5;
 }
 
+/* ==================== Encode Sub-Tabs (Base64 / URL) ==================== */
+.encode-tabs {
+  display: flex;
+  background: #fff;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.encode-tab-btn {
+  flex: 1;
+  padding: 8px 0;
+  border: none;
+  background: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: #888;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: all 0.2s;
+}
+
+.encode-tab-btn:hover {
+  color: #667eea;
+}
+
+.encode-tab-btn.active {
+  color: #667eea;
+  border-bottom-color: #667eea;
+}
+
+.encode-tab-content {
+  display: none;
+}
+
+.encode-tab-content.active {
+  display: block;
+}
+
 /* ==================== JWT Result ==================== */
 .jwt-result {
   background: #f8f9fa;
@@ -310,6 +347,37 @@ textarea[readonly] {
   overflow-y: auto;
 }
 
+/* ==================== JWT 编码 ==================== */
+.jwt-subtitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: #555;
+  margin-bottom: 6px;
+}
+
+.jwt-subtitle-top {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid #f0f0f0;
+}
+
+.jwt-secret-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font-size: 12px;
+  font-family: "SF Mono", "Fira Code", "Consolas", monospace;
+  outline: none;
+  transition: border-color 0.2s;
+  margin-bottom: 8px;
+}
+
+.jwt-secret-input:focus {
+  border-color: #667eea;
+  box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.15);
+}
+
 /* ==================== Toast ==================== */
 .toast {
   position: fixed;
@@ -335,4 +403,69 @@ textarea[readonly] {
 .error {
   color: #e74c3c !important;
   background: #fff5f5 !important;
+}
+
+/* ==================== 密码生成器 ==================== */
+.pwd-options {
+  margin-bottom: 10px;
+}
+
+.pwd-row {
+  display: flex;
+  align-items: center;
+  padding: 3px 0;
+}
+
+.pwd-label {
+  font-size: 12px;
+  color: #555;
+  margin-right: 8px;
+}
+
+.pwd-length-input {
+  width: 70px;
+  padding: 5px 8px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font-size: 12px;
+  font-family: "SF Mono", "Fira Code", "Consolas", monospace;
+  outline: none;
+  text-align: center;
+  transition: border-color 0.2s;
+}
+
+.pwd-length-input:focus {
+  border-color: #667eea;
+  box-shadow: 0 0 0 2px rgba(102, 126, 234, 0.15);
+}
+
+.pwd-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #555;
+  cursor: pointer;
+  user-select: none;
+}
+
+.pwd-checkbox input[type="checkbox"] {
+  accent-color: #667eea;
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+}
+
+.pwd-output {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font-size: 14px;
+  font-family: "SF Mono", "Fira Code", "Consolas", monospace;
+  background: #f8f9fa;
+  color: #333;
+  outline: none;
+  text-align: center;
+  letter-spacing: 1px;
 }
