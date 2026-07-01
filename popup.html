@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chrome 开发工具箱</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <h1>开发工具箱</h1>
+    </header>
+
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="time">时间转换</button>
+      <button class="tab-btn" data-tab="encode">编解码</button>
+    </nav>
+
+    <!-- ==================== 时间转换 Tab ==================== -->
+    <section class="tab-content active" id="tab-time">
+      <!-- 当前时间 -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">当前时间</span>
+          <button class="btn btn-sm" id="btn-pause" title="暂停/继续">⏯️</button>
+        </div>
+        <div class="card-body">
+          <div class="time-display" id="current-time">--</div>
+          <div class="time-detail">
+            <div class="detail-row">
+              <span class="detail-label">Unix 秒</span>
+              <span class="detail-value" id="current-unix-s">--</span>
+              <button class="btn btn-xs btn-copy" data-copy="current-unix-s">复制</button>
+            </div>
+            <div class="detail-row">
+              <span class="detail-label">Unix 毫秒</span>
+              <span class="detail-value" id="current-unix-ms">--</span>
+              <button class="btn btn-xs btn-copy" data-copy="current-unix-ms">复制</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Unix 时间戳 → 当地时间 -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Unix 时间戳 → 当地时间</span>
+        </div>
+        <div class="card-body">
+          <div class="input-group">
+            <input type="text" id="unix-input" placeholder="输入 Unix 时间戳（秒或毫秒）">
+            <button class="btn btn-primary" id="btn-unix-to-local">转换</button>
+          </div>
+          <div class="result" id="unix-to-local-result">--</div>
+        </div>
+      </div>
+
+      <!-- 当地时间 → Unix 时间戳 -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">当地时间 → Unix 时间戳</span>
+        </div>
+        <div class="card-body">
+          <div class="input-group">
+            <input type="datetime-local" id="local-datetime-input">
+            <button class="btn btn-primary" id="btn-local-to-unix">转换</button>
+          </div>
+          <div class="result" id="local-to-unix-result">--</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 编解码 Tab ==================== -->
+    <section class="tab-content" id="tab-encode">
+      <!-- Base64 -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Base64 编解码</span>
+        </div>
+        <div class="card-body">
+          <textarea id="base64-input" placeholder="输入要编码/解码的文本" rows="3"></textarea>
+          <div class="btn-group">
+            <button class="btn btn-primary" id="btn-base64-encode">编码</button>
+            <button class="btn btn-primary" id="btn-base64-decode">解码</button>
+          </div>
+          <textarea id="base64-output" placeholder="结果" rows="3" readonly></textarea>
+        </div>
+      </div>
+
+      <!-- URL -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">URL 编解码</span>
+        </div>
+        <div class="card-body">
+          <textarea id="url-input" placeholder="输入要编码/解码的 URL 或文本" rows="3"></textarea>
+          <div class="btn-group">
+            <button class="btn btn-primary" id="btn-url-encode">编码</button>
+            <button class="btn btn-primary" id="btn-url-decode">解码</button>
+          </div>
+          <textarea id="url-output" placeholder="结果" rows="3" readonly></textarea>
+        </div>
+      </div>
+
+      <!-- JWT -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">JWT 解码</span>
+        </div>
+        <div class="card-body">
+          <textarea id="jwt-input" placeholder="输入 JWT Token" rows="3"></textarea>
+          <button class="btn btn-primary btn-full" id="btn-jwt-decode">解码</button>
+          <div class="jwt-result" id="jwt-output">
+            <div class="jwt-placeholder">请粘贴 JWT Token 并点击解码</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
