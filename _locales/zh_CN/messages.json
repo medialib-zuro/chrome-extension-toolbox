@@ -70,7 +70,7 @@
   "displayToggleLabel": { "message": "整页" },
   "displayPopup": { "message": "弹出" },
   "displayPage": { "message": "整页" },
-  "displayModePageHint": { "message": "已切换为整页模式，点击图标将打开新标签页" },
+  "displayModePageHint": { "message": "已切换为整页模式，点击图标将打开整页" },
   "displayModePopupHint": { "message": "已切回弹出模式，本页面将关闭" },
   "pageModeHint": { "message": "可全屏使用全部工具" }
 }

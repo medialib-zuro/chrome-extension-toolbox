@@ -70,7 +70,7 @@
   "displayToggleLabel": { "message": "Full page" },
   "displayPopup": { "message": "Popup" },
   "displayPage": { "message": "Full page" },
-  "displayModePageHint": { "message": "Switched to full page mode, click icon to open a new tab" },
+  "displayModePageHint": { "message": "Switched to full page mode, click icon to open the full page" },
   "displayModePopupHint": { "message": "Switched back to popup mode, this page will close" },
   "pageModeHint": { "message": "Use all tools in full screen" }
 }

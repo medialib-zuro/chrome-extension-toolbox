@@ -98,7 +98,7 @@
         });
         // 恢复 tab 状态
         if (state.activeTab) {
-            const tabBtn = document.querySelector('.tab-btn[data-tab="' + state.activeTab + '"]');
+            const tabBtn = document.querySelector('.tab-btn[data-tab="' + state.activeTab + '"], .nav-btn[data-tab="' + state.activeTab + '"]');
             if (tabBtn) tabBtn.click();
         }
     });
@@ -114,7 +114,7 @@
                 if (el) data[id] = el.value;
             });
             // 保存当前 active tab
-            const activeTab = document.querySelector('.tab-btn.active');
+            const activeTab = document.querySelector('.tab-btn.active, .nav-btn.active');
             if (activeTab) data.activeTab = activeTab.getAttribute('data-tab');
             chrome.storage.local.set({ [STORAGE_KEY]: data });
         }, 300);
@@ -150,8 +150,8 @@
         return div.innerHTML;
     }
 
-    // ==================== Tab 切换 ====================
-    const tabBtns = document.querySelectorAll('.tab-btn');
+    // ==================== Tab 切换（同时支持 popup 的 .tab-btn 与整页的 .nav-btn）====================
+    const tabBtns = document.querySelectorAll('.tab-btn, .nav-btn');
     const tabContents = document.querySelectorAll('.tab-content');
 
     tabBtns.forEach(function (btn) {
@@ -159,7 +159,9 @@
             const tabName = btn.getAttribute('data-tab');
             tabBtns.forEach(function (b) { b.classList.remove('active'); });
             tabContents.forEach(function (c) { c.classList.remove('active'); });
-            btn.classList.add('active');
+            // 同步另一种导航的 active 状态
+            document.querySelectorAll('.tab-btn[data-tab="' + tabName + '"], .nav-btn[data-tab="' + tabName + '"]')
+                .forEach(function (b) { b.classList.add('active'); });
             document.getElementById('tab-' + tabName).classList.add('active');
         });
     });
@@ -731,41 +733,56 @@
 
     // ==================== 显示方式切换（弹出 / 独立页面）====================
     const DISPLAY_KEY = 'displayMode';
-    const displayToggle = document.getElementById('display-toggle');
-    const displayToggleText = document.getElementById('display-toggle-text');
+    const displayToggles = document.querySelectorAll('.display-toggle input[type="checkbox"]');
+    const displayTexts = document.querySelectorAll('.display-toggle-text');
 
     function syncDisplayText(checked) {
-        if (displayToggleText) {
-            displayToggleText.textContent = checked ? _('displayPage') : _('displayPopup');
-        }
+        displayTexts.forEach(function (el) {
+            el.textContent = checked ? _('displayPage') : _('displayPopup');
+        });
     }
 
-    if (displayToggle) {
-        // 恢复开关状态
-        chrome.storage.local.get(DISPLAY_KEY, function (result) {
-            const mode = result[DISPLAY_KEY] || 'popup';
-            displayToggle.checked = (mode === 'page');
-            syncDisplayText(displayToggle.checked);
-        });
+    // 恢复开关状态
+    chrome.storage.local.get(DISPLAY_KEY, function (result) {
+        const mode = result[DISPLAY_KEY] || 'popup';
+        const checked = (mode === 'page');
+        displayToggles.forEach(function (el) { el.checked = checked; });
+        syncDisplayText(checked);
+    });
 
-        displayToggle.addEventListener('change', function () {
-            const mode = displayToggle.checked ? 'page' : 'popup';
+    displayToggles.forEach(function (toggle) {
+        toggle.addEventListener('change', function () {
+            const mode = toggle.checked ? 'page' : 'popup';
+            displayToggles.forEach(function (el) { el.checked = toggle.checked; });
             chrome.storage.local.set({ [DISPLAY_KEY]: mode });
-            syncDisplayText(displayToggle.checked);
+            syncDisplayText(toggle.checked);
+
+            const isPage = document.body.classList.contains('page-mode');
+
             if (mode === 'page') {
-                showToast(_('displayModePageHint'));
+                if (!isPage) {
+                    // 从弹窗切到整页：立即打开整页标签页并关闭弹窗，避免"下次点击才生效"
+                    showToast(_('displayModePageHint'));
+                    chrome.tabs.create({ url: chrome.runtime.getURL('index.html?mode=fullpage') }, function () {
+                        window.close();
+                    });
+                } else {
+                    showToast(_('displayModePageHint'));
+                }
             } else {
-                // 从整页页面切回弹出模式：提示并关闭当前整页标签页
-                const isPage = document.body.classList.contains('page-mode');
                 if (isPage) {
+                    // 从整页切回弹窗：关闭整页，下次点击图标即为弹窗
                     showToast(_('displayModePopupHint'));
                     setTimeout(function () {
                         chrome.tabs.getCurrent(function (tab) {
                             if (tab && tab.id) chrome.tabs.remove(tab.id);
                         });
                     }, 800);
+                } else {
+                    // 弹窗内切回弹窗：无需额外动作，关闭弹窗即可
+                    window.close();
                 }
             }
         });
-    }
+    });
 })();

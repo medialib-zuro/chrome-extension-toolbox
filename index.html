@@ -4,205 +4,203 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>__MSG_appTitle__</title>
-  <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="container">
-    <header class="header">
-      <h1>__MSG_appName__</h1>
-      <label class="display-toggle" title="__MSG_displayToggleTitle__">
+  <div class="app" id="app">
+    <!-- 侧边导航（整页模式显示，popup 模式隐藏） -->
+    <aside class="rail" id="sidebar">
+      <div class="rail-brand">
+        <span class="rail-mark">⌘</span>
+        <span class="rail-name">__MSG_appName__</span>
+      </div>
+      <nav class="rail-nav">
+        <button class="nav-btn active" data-tab="time" title="__MSG_tabTime__">
+          <span class="nav-ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="nav-label">__MSG_tabTime__</span>
+        </button>
+        <button class="nav-btn" data-tab="encode" title="__MSG_tabEncode__">
+          <span class="nav-ico"><svg viewBox="0 0 24 24"><path d="M4 7V5a1 1 0 0 1 1-1h2M20 7V5a1 1 0 0 0-1-1h-2M4 17v2a1 1 0 0 0 1 1h2M20 17v2a1 1 0 0 1-1 1h-2M9 12h6"/></svg></span><span class="nav-label">__MSG_tabEncode__</span>
+        </button>
+        <button class="nav-btn" data-tab="json" title="__MSG_tabJson__">
+          <span class="nav-ico"><svg viewBox="0 0 24 24"><path d="M8 4H6a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-2"/></svg></span><span class="nav-label">__MSG_tabJson__</span>
+        </button>
+        <button class="nav-btn" data-tab="password" title="__MSG_tabPassword__">
+          <span class="nav-ico"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span><span class="nav-label">__MSG_tabPassword__</span>
+        </button>
+      </nav>
+      <label class="mode-switch display-toggle" title="__MSG_displayToggleTitle__">
+        <span class="mode-ico">⤢</span>
+        <span class="mode-text display-toggle-text" id="display-toggle-text">__MSG_displayPopup__</span>
         <input type="checkbox" id="display-toggle">
-        <span class="display-toggle-text" id="display-toggle-text">__MSG_displayPopup__</span>
       </label>
-    </header>
+    </aside>
 
-    <nav class="tabs">
-      <button class="tab-btn active" data-tab="time">__MSG_tabTime__</button>
-      <button class="tab-btn" data-tab="encode">__MSG_tabEncode__</button>
-      <button class="tab-btn" data-tab="json">__MSG_tabJson__</button>
-      <button class="tab-btn" data-tab="password">__MSG_tabPassword__</button>
-    </nav>
+    <!-- 主内容区 -->
+    <main class="stage">
+      <!-- 顶部条（popup 模式用，整页模式隐藏） -->
+      <header class="bar" id="topbar">
+        <div class="bar-title">__MSG_appName__</div>
+        <label class="mode-switch bar-mode display-toggle" title="__MSG_displayToggleTitle__">
+          <span class="mode-ico">⤢</span>
+          <span class="mode-text display-toggle-text" id="display-toggle-text-top">__MSG_displayPopup__</span>
+          <input type="checkbox" id="display-toggle-top">
+        </label>
+      </header>
 
-    <!-- ==================== 时间转换 Tab ==================== -->
-    <section class="tab-content active" id="tab-time">
-      <!-- 当前时间 -->
-      <div class="card">
-        <div class="card-header">
-          <span class="card-title">__MSG_currentTime__</span>
-          <button class="btn btn-sm" id="btn-pause" title="__MSG_btnPauseTitle__">⏯️</button>
-        </div>
-        <div class="card-body">
-          <div class="time-display" id="current-time">--</div>
-          <div class="time-detail">
-            <div class="detail-row">
-              <span class="detail-label">__MSG_unixSeconds__</span>
-              <span class="detail-value" id="current-unix-s">--</span>
-              <button class="btn btn-xs btn-copy" data-copy="current-unix-s">__MSG_btnCopy__</button>
+      <!-- 顶部 tab（popup 模式用，整页模式隐藏） -->
+      <nav class="tabs" id="tabs">
+        <button class="tab-btn active" data-tab="time">__MSG_tabTime__</button>
+        <button class="tab-btn" data-tab="encode">__MSG_tabEncode__</button>
+        <button class="tab-btn" data-tab="json">__MSG_tabJson__</button>
+        <button class="tab-btn" data-tab="password">__MSG_tabPassword__</button>
+      </nav>
+
+      <div class="canvas" id="content">
+        <!-- ==================== 时间转换 ==================== -->
+        <section class="tab-content active" id="tab-time">
+          <div class="panel">
+            <header class="panel-head">
+              <h2 class="panel-title">__MSG_currentTime__</h2>
+              <button class="icon-btn" id="btn-pause" title="__MSG_btnPauseTitle__">⏸</button>
+            </header>
+            <div class="panel-body">
+              <div class="clock" id="current-time">--:--:--</div>
+              <dl class="kv">
+                <div class="kv-row">
+                  <dt>__MSG_unixSeconds__</dt>
+                  <dd id="current-unix-s">--</dd>
+                  <button class="mini-copy btn-copy" data-copy="current-unix-s">__MSG_btnCopy__</button>
+                </div>
+                <div class="kv-row">
+                  <dt>__MSG_unixMilliseconds__</dt>
+                  <dd id="current-unix-ms">--</dd>
+                  <button class="mini-copy btn-copy" data-copy="current-unix-ms">__MSG_btnCopy__</button>
+                </div>
+              </dl>
             </div>
-            <div class="detail-row">
-              <span class="detail-label">__MSG_unixMilliseconds__</span>
-              <span class="detail-value" id="current-unix-ms">--</span>
-              <button class="btn btn-xs btn-copy" data-copy="current-unix-ms">__MSG_btnCopy__</button>
+          </div>
+
+          <div class="panel">
+            <header class="panel-head"><h2 class="panel-title">__MSG_unixToLocal__</h2></header>
+            <div class="panel-body">
+              <div class="row">
+                <input type="text" id="unix-input" placeholder="__MSG_unixInputPlaceholder__">
+                <button class="btn" id="btn-unix-to-local">__MSG_btnConvert__</button>
+              </div>
+              <output class="result" id="unix-to-local-result">--</output>
             </div>
           </div>
-        </div>
-      </div>
 
-      <!-- Unix 时间戳 → 当地时间 -->
-      <div class="card">
-        <div class="card-header">
-          <span class="card-title">__MSG_unixToLocal__</span>
-        </div>
-        <div class="card-body">
-          <div class="input-group">
-            <input type="text" id="unix-input" placeholder="__MSG_unixInputPlaceholder__">
-            <button class="btn btn-primary" id="btn-unix-to-local">__MSG_btnConvert__</button>
-          </div>
-          <div class="result" id="unix-to-local-result">--</div>
-        </div>
-      </div>
-
-      <!-- 当地时间 → Unix 时间戳 -->
-      <div class="card">
-        <div class="card-header">
-          <span class="card-title">__MSG_localToUnix__</span>
-        </div>
-        <div class="card-body">
-          <div class="input-group">
-            <input type="datetime-local" id="local-datetime-input">
-            <button class="btn btn-primary" id="btn-local-to-unix">__MSG_btnConvert__</button>
-          </div>
-          <div class="result" id="local-to-unix-result">--</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== 字符编码 Tab ==================== -->
-    <section class="tab-content" id="tab-encode">
-      <!-- Base64 / URL -->
-      <div class="card">
-        <div class="encode-tabs">
-          <button class="encode-tab-btn active" data-encode-tab="base64">__MSG_base64ShortTitle__</button>
-          <button class="encode-tab-btn" data-encode-tab="url">__MSG_urlShortTitle__</button>
-        </div>
-        <div class="card-body">
-          <div class="encode-tab-content active" id="encode-tab-base64">
-            <textarea id="base64-input" placeholder="__MSG_base64InputPlaceholder__" rows="3"></textarea>
-            <div class="btn-group">
-              <button class="btn btn-primary" id="btn-base64-encode">__MSG_btnEncode__</button>
-              <button class="btn btn-primary" id="btn-base64-decode">__MSG_btnDecode__</button>
+          <div class="panel">
+            <header class="panel-head"><h2 class="panel-title">__MSG_localToUnix__</h2></header>
+            <div class="panel-body">
+              <div class="row">
+                <input type="datetime-local" id="local-datetime-input">
+                <button class="btn" id="btn-local-to-unix">__MSG_btnConvert__</button>
+              </div>
+              <output class="result" id="local-to-unix-result">--</output>
             </div>
-            <textarea id="base64-output" placeholder="__MSG_resultPlaceholder__" rows="3" readonly></textarea>
           </div>
-          <div class="encode-tab-content" id="encode-tab-url">
-            <textarea id="url-input" placeholder="__MSG_urlInputPlaceholder__" rows="3"></textarea>
-            <div class="btn-group">
-              <button class="btn btn-primary" id="btn-url-encode">__MSG_btnEncode__</button>
-              <button class="btn btn-primary" id="btn-url-decode">__MSG_btnDecode__</button>
+        </section>
+
+        <!-- ==================== 字符编码 ==================== -->
+        <section class="tab-content" id="tab-encode">
+          <div class="panel">
+            <header class="panel-head">
+              <div class="seg" role="tablist">
+                <button class="seg-btn encode-tab-btn active" data-encode-tab="base64">__MSG_base64ShortTitle__</button>
+                <button class="seg-btn encode-tab-btn" data-encode-tab="url">__MSG_urlShortTitle__</button>
+              </div>
+            </header>
+            <div class="panel-body">
+              <div class="encode-tab-content active" id="encode-tab-base64">
+                <textarea id="base64-input" placeholder="__MSG_base64InputPlaceholder__" rows="3"></textarea>
+                <div class="actions">
+                  <button class="btn" id="btn-base64-encode">__MSG_btnEncode__</button>
+                  <button class="btn" id="btn-base64-decode">__MSG_btnDecode__</button>
+                </div>
+                <textarea id="base64-output" placeholder="__MSG_resultPlaceholder__" rows="3" readonly wrap="off"></textarea>
+              </div>
+              <div class="encode-tab-content" id="encode-tab-url">
+                <textarea id="url-input" placeholder="__MSG_urlInputPlaceholder__" rows="3"></textarea>
+                <div class="actions">
+                  <button class="btn" id="btn-url-encode">__MSG_btnEncode__</button>
+                  <button class="btn" id="btn-url-decode">__MSG_btnDecode__</button>
+                </div>
+                <textarea id="url-output" placeholder="__MSG_resultPlaceholder__" rows="3" readonly wrap="off"></textarea>
+              </div>
             </div>
-            <textarea id="url-output" placeholder="__MSG_resultPlaceholder__" rows="3" readonly></textarea>
-          </div>
-        </div>
-      </div>
-
-      <!-- JWT -->
-      <div class="card">
-        <div class="card-header">
-          <span class="card-title">__MSG_jwtTitle__</span>
-        </div>
-        <div class="card-body">
-          <!-- 解码 -->
-          <div class="jwt-subtitle">__MSG_jwtDecodeTitle__</div>
-          <textarea id="jwt-input" placeholder="__MSG_jwtInputPlaceholder__" rows="2"></textarea>
-          <button class="btn btn-primary btn-full" id="btn-jwt-decode">__MSG_btnDecode__</button>
-          <div class="jwt-result" id="jwt-output">
-            <div class="jwt-placeholder">__MSG_jwtPlaceholder__</div>
           </div>
 
-          <!-- 编码 -->
-          <div class="jwt-subtitle jwt-subtitle-top">__MSG_jwtEncodeTitle__</div>
-          <textarea id="jwt-payload-input" placeholder="__MSG_jwtPayloadPlaceholder__" rows="2"></textarea>
-          <input type="text" id="jwt-secret-input" placeholder="__MSG_jwtSecretPlaceholder__" class="jwt-secret-input">
-          <button class="btn btn-primary btn-full" id="btn-jwt-encode">__MSG_btnEncode__</button>
-          <textarea id="jwt-encode-output" placeholder="__MSG_jwtEncodeResultPlaceholder__" rows="2" readonly></textarea>
-        </div>
-      </div>
-    </section>
+          <div class="panel">
+            <header class="panel-head"><h2 class="panel-title">__MSG_jwtTitle__</h2></header>
+            <div class="panel-body">
+              <div class="sub">__MSG_jwtDecodeTitle__</div>
+              <textarea id="jwt-input" placeholder="__MSG_jwtInputPlaceholder__" rows="2"></textarea>
+              <button class="btn block" id="btn-jwt-decode">__MSG_btnDecode__</button>
+              <div class="jwt" id="jwt-output">
+                <div class="jwt-empty">__MSG_jwtPlaceholder__</div>
+              </div>
 
-    <!-- ==================== JSON 校验 / 格式化 Tab ==================== -->
-    <section class="tab-content" id="tab-json">
-      <div class="card">
-        <div class="card-header">
-          <span class="card-title">__MSG_jsonToolTitle__</span>
-          <div class="json-options">
-            <label class="json-indent-label">__MSG_jsonIndent__</label>
-            <select id="json-indent" class="json-indent-select">
-              <option value="2">2</option>
-              <option value="4">4</option>
-              <option value="\t">Tab</option>
-            </select>
-          </div>
-        </div>
-        <div class="card-body">
-          <textarea id="json-input" placeholder="__MSG_jsonInputPlaceholder__" rows="8"></textarea>
-          <div class="btn-group">
-            <button class="btn btn-primary" id="btn-json-format">__MSG_btnJsonFormat__</button>
-            <button class="btn btn-primary" id="btn-json-validate">__MSG_btnJsonValidate__</button>
-            <button class="btn btn-primary" id="btn-json-minify">__MSG_btnJsonMinify__</button>
-            <button class="btn btn-primary btn-copy" data-copy="json-output">__MSG_btnCopy__</button>
-          </div>
-          <textarea id="json-output" placeholder="__MSG_resultPlaceholder__" rows="8" readonly></textarea>
-          <div class="json-status" id="json-status"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== 随机密码 Tab ==================== -->
-    <section class="tab-content" id="tab-password">
-      <!-- 随机密码生成 -->
-      <div class="card">
-        <div class="card-header">
-          <span class="card-title">__MSG_passwordGeneratorTitle__</span>
-        </div>
-        <div class="card-body">
-          <div class="pwd-options">
-            <div class="pwd-row">
-              <label class="pwd-label">__MSG_passwordLength__</label>
-              <input type="number" id="pwd-length" class="pwd-length-input" value="16" min="4" max="128">
+              <div class="sub sep">__MSG_jwtEncodeTitle__</div>
+              <textarea id="jwt-payload-input" placeholder="__MSG_jwtPayloadPlaceholder__" rows="2"></textarea>
+              <input type="text" id="jwt-secret-input" placeholder="__MSG_jwtSecretPlaceholder__">
+              <button class="btn block" id="btn-jwt-encode">__MSG_btnEncode__</button>
+              <textarea id="jwt-encode-output" placeholder="__MSG_jwtEncodeResultPlaceholder__" rows="2" readonly wrap="off"></textarea>
             </div>
-            <div class="pwd-row">
-              <label class="pwd-checkbox">
-                <input type="checkbox" id="pwd-uppercase" checked>
-                <span>__MSG_includeUppercase__</span>
+          </div>
+        </section>
+
+        <!-- ==================== JSON 校验 / 格式化 ==================== -->
+        <section class="tab-content" id="tab-json">
+          <div class="panel">
+            <header class="panel-head">
+              <h2 class="panel-title">__MSG_jsonToolTitle__</h2>
+              <label class="indent-ctl">__MSG_jsonIndent__
+                <select id="json-indent" class="select">
+                  <option value="2">2</option>
+                  <option value="4">4</option>
+                  <option value="\t">Tab</option>
+                </select>
               </label>
-            </div>
-            <div class="pwd-row">
-              <label class="pwd-checkbox">
-                <input type="checkbox" id="pwd-lowercase" checked>
-                <span>__MSG_includeLowercase__</span>
-              </label>
-            </div>
-            <div class="pwd-row">
-              <label class="pwd-checkbox">
-                <input type="checkbox" id="pwd-numbers" checked>
-                <span>__MSG_includeNumbers__</span>
-              </label>
-            </div>
-            <div class="pwd-row">
-              <label class="pwd-checkbox">
-                <input type="checkbox" id="pwd-symbols" checked>
-                <span>__MSG_includeSymbols__</span>
-              </label>
+            </header>
+            <div class="panel-body">
+              <textarea id="json-input" placeholder="__MSG_jsonInputPlaceholder__" rows="8"></textarea>
+              <div class="actions">
+                <button class="btn" id="btn-json-format">__MSG_btnJsonFormat__</button>
+                <button class="btn" id="btn-json-validate">__MSG_btnJsonValidate__</button>
+                <button class="btn" id="btn-json-minify">__MSG_btnJsonMinify__</button>
+                <button class="btn ghost copy btn-copy" data-copy="json-output">__MSG_btnCopy__</button>
+              </div>
+              <textarea id="json-output" placeholder="__MSG_resultPlaceholder__" rows="8" readonly wrap="off"></textarea>
+              <div class="status json-status" id="json-status"></div>
             </div>
           </div>
-          <div class="btn-group">
-            <button class="btn btn-primary" id="btn-pwd-generate">__MSG_btnGeneratePassword__</button>
-            <button class="btn btn-primary btn-copy" data-copy="pwd-output">__MSG_btnCopy__</button>
+        </section>
+
+        <!-- ==================== 随机密码 ==================== -->
+        <section class="tab-content" id="tab-password">
+          <div class="panel">
+            <header class="panel-head"><h2 class="panel-title">__MSG_passwordGeneratorTitle__</h2></header>
+            <div class="panel-body">
+              <div class="opt">
+                <label class="opt-label">__MSG_passwordLength__</label>
+                <input type="number" id="pwd-length" class="num" value="16" min="4" max="128">
+              </div>
+              <label class="check"><input type="checkbox" id="pwd-uppercase" checked><span>__MSG_includeUppercase__</span></label>
+              <label class="check"><input type="checkbox" id="pwd-lowercase" checked><span>__MSG_includeLowercase__</span></label>
+              <label class="check"><input type="checkbox" id="pwd-numbers" checked><span>__MSG_includeNumbers__</span></label>
+              <label class="check"><input type="checkbox" id="pwd-symbols" checked><span>__MSG_includeSymbols__</span></label>
+              <div class="actions">
+                <button class="btn" id="btn-pwd-generate">__MSG_btnGeneratePassword__</button>
+                <button class="btn ghost copy btn-copy" data-copy="pwd-output">__MSG_btnCopy__</button>
+              </div>
+              <input type="text" id="pwd-output" class="pwd" placeholder="--" readonly>
+            </div>
           </div>
-          <input type="text" id="pwd-output" class="pwd-output" placeholder="--" readonly>
-        </div>
+        </section>
       </div>
-    </section>
+    </main>
   </div>
 
   <script src="app.js"></script>
