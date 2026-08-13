@@ -110,5 +110,8 @@
   "mediaChartXUnit": { "message": "Time" },
   "mediaPeak": { "message": "Peak" },
   "mediaAvg": { "message": "Average" },
-  "mediaMin": { "message": "Minimum" }
+  "mediaMin": { "message": "Minimum" },
+  "mediaBoxTree": { "message": "MP4 Box Structure" },
+  "mediaBoxFilter": { "message": "Filter by type (e.g. moov)" },
+  "mediaBoxEmpty": { "message": "Box structure appears after parsing" }
 }

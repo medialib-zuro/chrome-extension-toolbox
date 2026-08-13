@@ -815,6 +815,7 @@
         let currentDuration = 0;
         let currentSize = 0;
         let currentFileName = '';
+        let currentBoxTree = null; // 顶层 box 数组（已剔除 mdat）
 
         function fmtSize(bytes) {
             if (bytes >= 1024 * 1024 * 1024) return (bytes / 1024 / 1024 / 1024).toFixed(2) + ' GB';
@@ -914,6 +915,10 @@
                 renderContainer(info, fileSize);
                 renderTracks(info);
 
+                // 捕获 box 树（mdat 作为叶节点显示，仅展示大小/偏移，不展开）
+                currentBoxTree = (mp4.boxes || []).filter(function (b) { return b && b.type; });
+                renderBoxTreeWithExpanded([]);
+
                 // 逐轨提取 sample 用于精确码率曲线
                 const tracks = info.tracks || [];
                 totalTracks = tracks.length;
@@ -963,12 +968,13 @@
         }
 
         function renderContainer(info, fileSize) {
-            const dur = info.duration / info.timescale;
+            const fragmented = info.isFragmented;
+            const dur = (fragmented && info.fragment_duration != null ? info.fragment_duration : info.duration) / info.timescale;
             const overallBps = dur > 0 ? (fileSize * 8) / dur : 0;
             const fmt = /\.mov$/i.test(currentFileName) ? 'MOV' : 'MP4';
             const rows = [
                 ['mediaDuration', fmtDuration(dur)],
-                ['mediaFragmented', info.fragmented ? _('mediaYes') : _('mediaNo')],
+                ['mediaFragmented', fragmented ? _('mediaYes') : _('mediaNo')],
                 ['mediaOverallBitrate', fmtBitrate(overallBps)]
             ];
             containerEl.innerHTML = rows.map(function (r) {
@@ -990,7 +996,9 @@
                     '<dl class="kv">';
                 const rows = [];
                 rows.push(['mediaCodec', tr.codec || '—']);
-                const dur = tr.duration && tr.timescale ? tr.duration / tr.timescale : 0;
+                const dur = (info.isFragmented && info.fragment_duration != null && info.timescale)
+                    ? info.fragment_duration / info.timescale
+                    : (tr.duration && tr.timescale ? tr.duration / tr.timescale : 0);
                 rows.push(['mediaTrackDuration', fmtDuration(dur)]);
                 rows.push(['mediaBitrate', fmtBitrate(tr.bitrate || 0)]);
                 rows.push(['mediaSamples', tr.nb_samples != null ? tr.nb_samples : '—']);
@@ -1161,6 +1169,253 @@
                     return { t: +s.t.toFixed(3), kbps: +s.kbps.toFixed(1) };
                 }), null, 2);
             }
+        }
+
+        // ===================== MP4 Box 结构面板 =====================
+        const boxTreeEl = document.getElementById('media-box-tree');
+        const boxDetailEl = document.getElementById('media-box-detail');
+        const boxFilterEl = document.getElementById('media-box-filter');
+        let boxFilterText = '';
+
+        // 字节偏移统一格式化为 @0xXXXXXXXX（32 位，左侧补零）
+        function hexOffset(n) {
+            if (n == null) return '@0x?';
+            return '@0x' + (n >>> 0).toString(16).toUpperCase().padStart(8, '0');
+        }
+
+        // 常见 box 的深度字段映射；未列出的 box 回退为基础三要素
+        function boxFields(box) {
+            const out = [];
+            const t = box.type;
+            if (t === 'ftyp') {
+                out.push(['major_brand', box.major_brand || '—']);
+                out.push(['minor_version', box.minor_version != null ? box.minor_version : '—']);
+                out.push(['compatible_brands', (box.compatible_brands || []).join(', ') || '—']);
+            } else if (t === 'mvhd') {
+                out.push(['version', box.version != null ? box.version : '—']);
+                out.push(['timescale', box.timescale != null ? box.timescale : '—']);
+                out.push(['duration', box.duration != null ? box.duration + ' (' + fmtDuration((box.duration || 0) / (box.timescale || 1)) + ')' : '—']);
+                if (box.rate != null) out.push(['rate', (box.rate / 65536).toFixed(2)]);
+                if (box.volume != null) out.push(['volume', (box.volume / 256).toFixed(2)]);
+            } else if (t === 'mdhd') {
+                out.push(['timescale', box.timescale != null ? box.timescale : '—']);
+                out.push(['duration', box.duration != null ? box.duration + ' (' + fmtDuration((box.duration || 0) / (box.timescale || 1)) + ')' : '—']);
+                out.push(['language', box.language != null ? box.language : '—']);
+            } else if (t === 'tkhd') {
+                out.push(['track_id', box.track_id != null ? box.track_id : '—']);
+                out.push(['duration', box.duration != null ? box.duration : '—']);
+                out.push(['layer', box.layer != null ? box.layer : '—']);
+                out.push(['alternate_group', box.alternate_group != null ? box.alternate_group : '—']);
+                if (box.width != null) out.push(['width', (box.width / 65536).toFixed(2) + ' px']);
+                if (box.height != null) out.push(['height', (box.height / 65536).toFixed(2) + ' px']);
+            } else if (t === 'hdlr') {
+                out.push(['handler', box.handler || '—']);
+                out.push(['name', box.name || '—']);
+            } else if (t === 'stsd') {
+                const ents = box.entries || [];
+                out.push(['entry_count', ents.length]);
+                ents.forEach(function (e, i) {
+                    let s = e.type;
+                    if (e.width) s += ' ' + e.width + 'x' + e.height;
+                    if (e.channel_count) s += ' ch=' + e.channel_count;
+                    if (e.samplerate) s += ' ' + (e.samplerate / 1).toFixed(0) + ' Hz';
+                    out.push(['entry[' + i + ']', s]);
+                });
+            } else if (t === 'stts') {
+                out.push(['entry_count', (box.sample_counts || []).length]);
+                if (box.sample_counts && box.sample_deltas) {
+                    let total = 0;
+                    for (let i = 0; i < box.sample_counts.length; i++) total += box.sample_counts[i] * box.sample_deltas[i];
+                    out.push(['total_samples', total]);
+                    out.push(['first_delta', box.sample_deltas[0]]);
+                }
+            } else if (t === 'stsc') {
+                out.push(['entry_count', (box.first_chunk || []).length]);
+                if (box.first_chunk) {
+                    for (let i = 0; i < Math.min(box.first_chunk.length, 3); i++) {
+                        out.push(['chunk[' + i + ']', 'first=' + box.first_chunk[i] + ' samples/chunk=' + (box.samples_per_chunk[i] || '—') + ' desc=' + (box.sample_description_index[i] || '—')]);
+                    }
+                }
+            } else if (t === 'stsz' || t === 'stsz2') {
+                out.push(['sample_size', box.sample_size != null ? box.sample_size : '—']);
+                out.push(['sample_count', box.sample_count != null ? box.sample_count : '—']);
+            } else if (t === 'stco' || t === 'co64') {
+                out.push(['entry_count', (box.chunk_offsets || []).length]);
+                if (box.chunk_offsets && box.chunk_offsets.length) {
+                    out.push(['first_offset', hexOffset(box.chunk_offsets[0])]);
+                }
+            } else if (t === 'elst') {
+                out.push(['entry_count', (box.entries || []).length]);
+                (box.entries || []).slice(0, 3).forEach(function (e, i) {
+                    out.push(['entry[' + i + ']', 'dur=' + e.segment_duration + ' media_time=' + e.media_time]);
+                });
+            } else if (t === 'dref') {
+                out.push(['entry_count', (box.entries || []).length]);
+                (box.entries || []).forEach(function (e, i) { out.push(['entry[' + i + ']', e.type]); });
+            } else if (t === 'vmhd') {
+                out.push(['graphicsmode', box.graphicsmode != null ? box.graphicsmode : '—']);
+                if (box.opcolor) out.push(['opcolor', box.opcolor.join(', ')]);
+            } else if (t === 'smhd') {
+                if (box.balance != null) out.push(['balance', (box.balance / 256).toFixed(2)]);
+            } else if (t === 'mehd') {
+                out.push(['fragment_duration', box.fragment_duration != null ? box.fragment_duration : '—']);
+            } else if (t === 'tfhd') {
+                out.push(['track_id', box.track_id != null ? box.track_id : '—']);
+                if (box.default_sample_duration) out.push(['default_sample_duration', box.default_sample_duration]);
+                if (box.default_sample_size) out.push(['default_sample_size', box.default_sample_size]);
+                if (box.default_sample_description_index) out.push(['default_sample_description_index', box.default_sample_description_index]);
+            } else if (t === 'trex') {
+                out.push(['track_id', box.track_id != null ? box.track_id : '—']);
+                out.push(['default_sample_duration', box.default_sample_duration]);
+                out.push(['default_sample_size', box.default_sample_size]);
+                out.push(['default_sample_flags', '0x' + (box.default_sample_flags != null ? box.default_sample_flags.toString(16) : '?')]);
+            } else if (t === 'trun') {
+                out.push(['sample_count', box.sample_count != null ? box.sample_count : '—']);
+                if (box.data_offset != null) out.push(['data_offset', box.data_offset]);
+                if (box.sample_duration && box.sample_duration.length) out.push(['first_sample_duration', box.sample_duration[0]]);
+                if (box.sample_size && box.sample_size.length) out.push(['first_sample_size', box.sample_size[0]]);
+            } else if (t === 'mfhd') {
+                if (box.sequence_number != null) out.push(['sequence_number', box.sequence_number]);
+            } else if (t === 'tfdt') {
+                if (box.fragment_duration != null) out.push(['fragment_duration', box.fragment_duration]);
+            } else if (t === 'avc1' || t === 'avc3' || t === 'hvc1' || t === 'hev1' || t === 'av01' || t === 'vp09' || t === 'vvc1') {
+                if (box.width != null) out.push(['width', box.width + ' px']);
+                if (box.height != null) out.push(['height', box.height + ' px']);
+            } else if (t === 'mp4a' || t === 'ac-3' || t === 'ec-3' || t === 'Opus') {
+                if (box.channel_count != null) out.push(['channel_count', box.channel_count]);
+                if (box.samplesize != null) out.push(['samplesize', box.samplesize + ' bit']);
+                if (box.samplerate != null) out.push(['samplerate', Math.round(box.samplerate) + ' Hz']);
+            }
+            if (out.length === 0) return null; // 走基础回退
+            return out;
+        }
+
+        function boxToRows(box, depth, expandedSet) {
+            const rows = [];
+            const hasChildren = box.boxes && box.boxes.length;
+            const id = 'box-' + depth + '-' + (box.start != null ? box.start : Math.random());
+            const expanded = expandedSet.has(id);
+            const typeCls = hasChildren ? ' box-node' : ' box-leaf';
+            const rowCls = 'media-box-row' + typeCls + (expanded ? ' is-open' : '');
+            rows.push(
+                '<div class="' + rowCls + '" data-box-path="' + escapeHtml(id) + '" style="padding-left:' + (depth * 16 + 8) + 'px">' +
+                (hasChildren
+                    ? '<span class="media-box-toggle">' + (expanded ? '▾' : '▸') + '</span>'
+                    : '<span class="media-box-dot">·</span>') +
+                '<span class="media-box-type">' + escapeHtml(box.type) + '</span>' +
+                '<span class="media-box-size">' + box.size + ' B</span>' +
+                '<span class="media-box-offset">' + hexOffset(box.start) + '</span>' +
+                '</div>'
+            );
+            if (hasChildren && expanded) {
+                box.boxes.forEach(function (child) {
+                    rows.push.apply(rows, boxToRows(child, depth + 1, expandedSet));
+                });
+            }
+            return rows;
+        }
+
+        // 根据 path（depth-start）找到原始 box 对象以显示详情
+        function findBoxByPath(path) {
+            if (!currentBoxTree) return null;
+            // path 形如 box-<depth>-<start>
+            const m = /^box-(\d+)-(\d+)$/.exec(path);
+            if (!m) return null;
+            const targetDepth = +m[1];
+            const targetStart = +m[2];
+            let found = null;
+            (function walk(list, depth) {
+                list.forEach(function (b) {
+                    if (found) return;
+                    if (depth === targetDepth && b.start === targetStart) { found = b; return; }
+                    if (b.boxes && b.boxes.length) walk(b.boxes, depth + 1);
+                });
+            })(currentBoxTree, 0);
+            return found;
+        }
+
+        function renderBoxTreeWithExpanded(expandedArr) {
+            const expandedSet = new Set(expandedArr);
+            // 初始渲染（未展开任何项）时默认展开第一层；之后由用户展开/收起状态决定
+            if (expandedArr.length === 0) {
+                currentBoxTree.forEach(function (b) { expandedSet.add('box-0-' + (b.start != null ? b.start : Math.random())); });
+                // 将初始展开状态写回，使后续切换可在此基础叠加
+                boxTreeEl.setAttribute('data-expanded', Array.from(expandedSet).join(','));
+            }
+            const filter = boxFilterText.trim().toLowerCase();
+            let boxes = currentBoxTree;
+            if (filter) {
+                boxes = currentBoxTree.filter(function (b) { return (b.type || '').toLowerCase().indexOf(filter) !== -1; });
+            }
+            let html = '';
+            boxes.forEach(function (b) { html += boxToRows(b, 0, expandedSet).join(''); });
+            boxTreeEl.innerHTML = html || '<div class="media-box-empty">' + _('mediaBoxEmpty') + '</div>';
+            bindBoxRowsWithDetail();
+            // 重新选中上次选中
+            if (lastSelectedPath) {
+                const sel = boxTreeEl.querySelector('[data-box-path="' + cssEscape(lastSelectedPath) + '"]');
+                if (sel) sel.classList.add('is-selected');
+            }
+        }
+
+        let lastSelectedPath = null;
+        function bindBoxRowsWithDetail() {
+            const rows = boxTreeEl.querySelectorAll('.media-box-row');
+            rows.forEach(function (row) {
+                const isNode = row.classList.contains('box-node');
+                row.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    if (isNode) {
+                        const path = row.getAttribute('data-box-path');
+                        const set = (boxTreeEl.getAttribute('data-expanded') || '').split(',').filter(Boolean);
+                        const idx = set.indexOf(path);
+                        if (idx === -1) set.push(path); else set.splice(idx, 1);
+                        boxTreeEl.setAttribute('data-expanded', set.join(','));
+                        renderBoxTreeWithExpanded(set);
+                        return;
+                    }
+                    rows.forEach(function (r) { r.classList.remove('is-selected'); });
+                    row.classList.add('is-selected');
+                    lastSelectedPath = row.getAttribute('data-box-path');
+                    showBoxDetail(lastSelectedPath);
+                });
+            });
+        }
+
+        function showBoxDetail(path) {
+            if (!boxDetailEl) return;
+            const box = findBoxByPath(path);
+            if (!box) { boxDetailEl.innerHTML = ''; return; }
+            const deep = boxFields(box);
+            let rows;
+            if (deep) {
+                rows = deep;
+            } else {
+                rows = [
+                    ['type', box.type],
+                    ['size', box.size + ' B'],
+                    ['offset', hexOffset(box.start)]
+                ];
+                if (box.boxes && box.boxes.length) rows.push(['child_count', box.boxes.length]);
+            }
+            let html = '<div class="media-box-detail-head">' + escapeHtml(box.type) + '</div><dl class="kv media-box-kv">';
+            rows.forEach(function (r) {
+                html += '<div class="kv-row"><dt>' + escapeHtml(String(r[0])) + '</dt><dd>' + escapeHtml(String(r[1])) + '</dd></div>';
+            });
+            html += '</dl>';
+            boxDetailEl.innerHTML = html;
+        }
+
+        if (boxFilterEl) {
+            boxFilterEl.addEventListener('input', function () {
+                boxFilterText = boxFilterEl.value || '';
+                const expandedArr = (boxTreeEl.getAttribute('data-expanded') || '').split(',').filter(Boolean);
+                renderBoxTreeWithExpanded(expandedArr);
+            });
+        }
+
+        function cssEscape(s) {
+            return String(s).replace(/["\\]/g, '\\$&');
         }
 
         // 主面板画布 + 统计元素

@@ -110,5 +110,8 @@
   "mediaChartXUnit": { "message": "时间" },
   "mediaPeak": { "message": "峰值码率" },
   "mediaAvg": { "message": "平均码率" },
-  "mediaMin": { "message": "谷值码率" }
+  "mediaMin": { "message": "谷值码率" },
+  "mediaBoxTree": { "message": "MP4 Box 结构" },
+  "mediaBoxFilter": { "message": "按类型筛选 (如 moov)" },
+  "mediaBoxEmpty": { "message": "解析文件后显示 box 结构" }
 }

@@ -476,6 +476,65 @@ body:not(.page-mode) .app { width: 420px; }
 /* 码率曲线 */
 .media-canvas { width: 100%; height: 300px; display: block; }
 
+/* MP4 Box 结构面板 */
+.panel-head-actions-inline { margin-left: auto; display: flex; align-items: center; }
+.media-box-filter {
+  width: 150px; padding: 4px 9px; font-size: 12px;
+  border: 1px solid var(--line-2); border-radius: 7px;
+  background: var(--paper); color: var(--text); outline: none;
+}
+.media-box-filter:focus { border-color: var(--teal); }
+.media-box-body {
+  display: flex; gap: 0; padding: 0 !important; max-height: none !important;
+}
+.media-box-tree {
+  flex: 1 1 auto; min-width: 0;
+  max-height: 360px; overflow-y: auto;
+  padding: 6px 0; border-right: 1px solid var(--line-2);
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12px;
+}
+.media-box-empty { padding: 14px 12px; color: var(--text-3); font-size: 12px; }
+.media-box-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 4px 10px; cursor: pointer; white-space: nowrap;
+  border-left: 2px solid transparent;
+}
+.media-box-row:hover { background: var(--paper-2); }
+.media-box-row.is-selected { background: var(--paper-2); border-left-color: var(--teal); }
+.media-box-toggle, .media-box-dot {
+  width: 14px; text-align: center; color: var(--text-2); flex: 0 0 auto;
+  font-size: 16px; line-height: 1; font-weight: 700;
+}
+.media-box-type {
+  color: var(--teal); font-weight: 700; flex: 0 0 auto; min-width: 56px;
+  font-size: 13px;
+}
+.media-box-size { color: var(--text-2); flex: 0 0 auto; }
+.media-box-offset { color: var(--text-3); margin-left: auto; padding-left: 12px; }
+.media-box-detail {
+  flex: 0 0 320px; padding: 10px 14px; overflow-y: auto;
+  max-height: 360px;
+}
+.media-box-detail-head {
+  font-size: 13px; font-weight: 600; color: var(--teal);
+  margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line-2);
+}
+.media-box-kv { gap: 0; }
+.media-box-kv .kv-row {
+  padding: 3px 0; border-top: 1px dashed var(--line); font-size: 11.5px;
+}
+.media-box-kv .kv-row:first-child { border-top: none; }
+.media-box-kv .kv-row dt { width: 116px; color: var(--text-3); }
+.media-box-kv .kv-row dd { font-family: var(--mono, ui-monospace, monospace); }
+
+/* 窄屏：box 面板改为上下堆叠 */
+@media (max-width: 820px) {
+  .media-box-body { flex-direction: column; }
+  .media-box-tree { border-right: none; border-bottom: 1px solid var(--line-2); max-height: 260px; }
+  .media-box-detail { flex: 1 1 auto; max-height: 260px; }
+}
+
 /* 码率统计条 */
 .media-stats {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
