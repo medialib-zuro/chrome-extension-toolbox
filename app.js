@@ -1,6 +1,16 @@
 (function () {
     'use strict';
 
+    // 根据 URL 参数决定是否进入整页（fullpage）模式
+    // popup 模式：直接以 popup.html / index.html 打开（无 ?mode=fullpage），body 保持小面板样式
+    // 整页模式：background 以 index.html?mode=fullpage 打开，动态添加 page-mode class 启用全屏布局
+    (function applyDisplayModeClass() {
+        const params = new URLSearchParams(location.search);
+        if (params.get('mode') === 'fullpage') {
+            document.body.classList.add('page-mode');
+        }
+    })();
+
     /**
      * 获取国际化文本的快捷函数
      * @param {string} key - messages.json 中的 key
@@ -33,12 +43,19 @@
             });
         });
 
+        // 替换 <title> 中的占位符（位于 head，不在 body 内）
+        if (document.title && document.title.indexOf('__MSG_') !== -1) {
+            document.title = document.title.replace(re, function (match, key) {
+                return chrome.i18n.getMessage(key) || match;
+            });
+        }
+
         // 替换属性中的占位符（placeholder、title 等）
         const attrNames = ['placeholder', 'title', 'aria-label'];
         document.querySelectorAll('*').forEach(function (el) {
             attrNames.forEach(function (attr) {
                 const val = el.getAttribute(attr);
-                if (val && re.test(val)) {
+                if (val && val.indexOf('__MSG_') !== -1) {
                     el.setAttribute(attr, val.replace(re, function (match, key) {
                         return chrome.i18n.getMessage(key) || match;
                     }));
@@ -64,6 +81,8 @@
         'jwt-payload-input',
         'jwt-secret-input',
         'jwt-encode-output',
+        'json-input',
+        'json-output',
         'pwd-output'
     ];
 
@@ -388,7 +407,7 @@
      */
     function base64UrlEncode(str) {
         const bytes = new TextEncoder().encode(str);
-    const binStr = Array.from(bytes, function (b) { return String.fromCodePoint(b); }).join('');
+        const binStr = Array.from(bytes, function (b) { return String.fromCodePoint(b); }).join('');
         return btoa(binStr).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     }
 
@@ -516,7 +535,7 @@
     });
 
     // JWT 编码
-document.getElementById('btn-jwt-encode').addEventListener('click', async function () {
+    document.getElementById('btn-jwt-encode').addEventListener('click', async function () {
         const payloadInput = document.getElementById('jwt-payload-input').value.trim();
         const secret = document.getElementById('jwt-secret-input').value;
         const output = document.getElementById('jwt-encode-output');
@@ -558,9 +577,87 @@ document.getElementById('btn-jwt-encode').addEventListener('click', async functi
             output.value = _('jwtEncodeFailed') + e.message;
             output.className = 'error';
         }
-        
+
     });
-    
+
+    // ==================== JSON 校验 / 格式化 ====================
+    const jsonInput = document.getElementById('json-input');
+    const jsonOutput = document.getElementById('json-output');
+    const jsonStatus = document.getElementById('json-status');
+    const jsonIndentSelect = document.getElementById('json-indent');
+
+    function getJsonIndent() {
+        const val = jsonIndentSelect.value;
+        return val === '\\t' ? '\t' : parseInt(val, 10);
+    }
+
+    function setJsonStatus(msg, isError) {
+        jsonStatus.textContent = msg;
+        jsonStatus.className = 'json-status' + (isError ? ' error' : ' success');
+    }
+
+    // 格式化（美化）JSON
+    document.getElementById('btn-json-format').addEventListener('click', function () {
+        const input = jsonInput.value.trim();
+        if (!input) {
+            jsonOutput.value = '';
+            setJsonStatus(_('jsonEmptyHint'), false);
+            return;
+        }
+        try {
+            const obj = JSON.parse(input);
+            jsonOutput.value = JSON.stringify(obj, null, getJsonIndent());
+            jsonOutput.className = '';
+            setJsonStatus(_('jsonValidMsg'), false);
+        } catch (e) {
+            jsonOutput.value = '';
+            jsonOutput.className = 'error';
+            setJsonStatus(_('jsonErrorPrefix') + e.message, true);
+        }
+    });
+
+    // 校验 JSON 合法性（不修改输出内容）
+    document.getElementById('btn-json-validate').addEventListener('click', function () {
+        const input = jsonInput.value.trim();
+        if (!input) {
+            setJsonStatus(_('jsonEmptyHint'), false);
+            return;
+        }
+        try {
+            JSON.parse(input);
+            setJsonStatus(_('jsonValidMsg'), false);
+        } catch (e) {
+            setJsonStatus(_('jsonErrorPrefix') + e.message, true);
+        }
+    });
+
+    // 压缩（去除多余空白）JSON
+    document.getElementById('btn-json-minify').addEventListener('click', function () {
+        const input = jsonInput.value.trim();
+        if (!input) {
+            jsonOutput.value = '';
+            setJsonStatus(_('jsonEmptyHint'), false);
+            return;
+        }
+        try {
+            const obj = JSON.parse(input);
+            jsonOutput.value = JSON.stringify(obj);
+            jsonOutput.className = '';
+            setJsonStatus(_('jsonValidMsg'), false);
+        } catch (e) {
+            jsonOutput.value = '';
+            jsonOutput.className = 'error';
+            setJsonStatus(_('jsonErrorPrefix') + e.message, true);
+        }
+    });
+
+    // 回车快捷格式化（Ctrl/Cmd + Enter）
+    jsonInput.addEventListener('keydown', function (e) {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            document.getElementById('btn-json-format').click();
+        }
+    });
+
     // ==================== 随机密码生成器 ====================
 
     const UPPERCASE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -631,4 +728,44 @@ document.getElementById('btn-jwt-encode').addEventListener('click', async functi
         document.getElementById('pwd-output').value = password;
         autoSave();
     });
+
+    // ==================== 显示方式切换（弹出 / 独立页面）====================
+    const DISPLAY_KEY = 'displayMode';
+    const displayToggle = document.getElementById('display-toggle');
+    const displayToggleText = document.getElementById('display-toggle-text');
+
+    function syncDisplayText(checked) {
+        if (displayToggleText) {
+            displayToggleText.textContent = checked ? _('displayPage') : _('displayPopup');
+        }
+    }
+
+    if (displayToggle) {
+        // 恢复开关状态
+        chrome.storage.local.get(DISPLAY_KEY, function (result) {
+            const mode = result[DISPLAY_KEY] || 'popup';
+            displayToggle.checked = (mode === 'page');
+            syncDisplayText(displayToggle.checked);
+        });
+
+        displayToggle.addEventListener('change', function () {
+            const mode = displayToggle.checked ? 'page' : 'popup';
+            chrome.storage.local.set({ [DISPLAY_KEY]: mode });
+            syncDisplayText(displayToggle.checked);
+            if (mode === 'page') {
+                showToast(_('displayModePageHint'));
+            } else {
+                // 从整页页面切回弹出模式：提示并关闭当前整页标签页
+                const isPage = document.body.classList.contains('page-mode');
+                if (isPage) {
+                    showToast(_('displayModePopupHint'));
+                    setTimeout(function () {
+                        chrome.tabs.getCurrent(function (tab) {
+                            if (tab && tab.id) chrome.tabs.remove(tab.id);
+                        });
+                    }, 800);
+                }
+            }
+        });
+    }
 })();

@@ -469,3 +469,98 @@ textarea[readonly] {
   text-align: center;
   letter-spacing: 1px;
 }
+
+/* ==================== JSON 工具 ==================== */
+.json-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.json-indent-label {
+  font-size: 12px;
+  font-weight: 400;
+  color: #888;
+}
+
+.json-indent-select {
+  padding: 3px 6px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 12px;
+  color: #555;
+  background: #fff;
+  outline: none;
+  cursor: pointer;
+}
+
+.json-indent-select:focus {
+  border-color: #667eea;
+}
+
+.json-status {
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  margin-top: 4px;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.json-status.success {
+  color: #1e8e3e;
+  background: #f0faf2;
+}
+
+.json-status.error {
+  color: #e74c3c;
+  background: #fff5f5;
+}
+
+/* ==================== 显示方式切换开关（popup header）==================== */
+.display-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.9);
+  cursor: pointer;
+  user-select: none;
+}
+
+.display-toggle input[type="checkbox"] {
+  accent-color: #fff;
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+}
+
+.display-toggle-text {
+  font-weight: 500;
+}
+
+/* ==================== 独立页面模式（page.html）==================== */
+body.page-mode {
+  width: auto;
+  max-width: none;
+  min-height: 100vh;
+  margin: 0;
+  background: #f0f2f5;
+}
+
+/* 整页模式下容器拓宽，占满视口宽度并居中留白 */
+body.page-mode .container {
+  max-width: none;
+  margin: 0;
+  padding: 24px;
+}
+
+/* 整页模式下：当前 tab 内的卡片以响应式网格排布，充分利用宽屏空间 */
+body.page-mode .tab-content.active {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  gap: 16px;
+  align-items: start;
+  padding: 0;
+}

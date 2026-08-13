@@ -10,11 +10,16 @@
   <div class="container">
     <header class="header">
       <h1>__MSG_appName__</h1>
+      <label class="display-toggle" title="__MSG_displayToggleTitle__">
+        <input type="checkbox" id="display-toggle">
+        <span class="display-toggle-text" id="display-toggle-text">__MSG_displayPopup__</span>
+      </label>
     </header>
 
     <nav class="tabs">
       <button class="tab-btn active" data-tab="time">__MSG_tabTime__</button>
       <button class="tab-btn" data-tab="encode">__MSG_tabEncode__</button>
+      <button class="tab-btn" data-tab="json">__MSG_tabJson__</button>
       <button class="tab-btn" data-tab="password">__MSG_tabPassword__</button>
     </nav>
 
@@ -124,6 +129,34 @@
       </div>
     </section>
 
+    <!-- ==================== JSON 校验 / 格式化 Tab ==================== -->
+    <section class="tab-content" id="tab-json">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">__MSG_jsonToolTitle__</span>
+          <div class="json-options">
+            <label class="json-indent-label">__MSG_jsonIndent__</label>
+            <select id="json-indent" class="json-indent-select">
+              <option value="2">2</option>
+              <option value="4">4</option>
+              <option value="\t">Tab</option>
+            </select>
+          </div>
+        </div>
+        <div class="card-body">
+          <textarea id="json-input" placeholder="__MSG_jsonInputPlaceholder__" rows="8"></textarea>
+          <div class="btn-group">
+            <button class="btn btn-primary" id="btn-json-format">__MSG_btnJsonFormat__</button>
+            <button class="btn btn-primary" id="btn-json-validate">__MSG_btnJsonValidate__</button>
+            <button class="btn btn-primary" id="btn-json-minify">__MSG_btnJsonMinify__</button>
+            <button class="btn btn-primary btn-copy" data-copy="json-output">__MSG_btnCopy__</button>
+          </div>
+          <textarea id="json-output" placeholder="__MSG_resultPlaceholder__" rows="8" readonly></textarea>
+          <div class="json-status" id="json-status"></div>
+        </div>
+      </div>
+    </section>
+
     <!-- ==================== 随机密码 Tab ==================== -->
     <section class="tab-content" id="tab-password">
       <!-- 随机密码生成 -->
@@ -172,6 +205,6 @@
     </section>
   </div>
 
-  <script src="popup.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>
