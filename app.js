@@ -4,11 +4,13 @@
     // 根据 URL 参数决定是否进入整页（fullpage）模式
     // popup 模式：直接以 popup.html / index.html 打开（无 ?mode=fullpage），body 保持小面板样式
     // 整页模式：background 以 index.html?mode=fullpage 打开，动态添加 page-mode class 启用全屏布局
+    let pendingTool = null;
     (function applyDisplayModeClass() {
         const params = new URLSearchParams(location.search);
         if (params.get('mode') === 'fullpage') {
             document.body.classList.add('page-mode');
         }
+        pendingTool = params.get('tool'); // 整页打开时自动定位到指定工具
     })();
 
     /**
@@ -100,6 +102,11 @@
         if (state.activeTab) {
             const tabBtn = document.querySelector('.tab-btn[data-tab="' + state.activeTab + '"], .nav-btn[data-tab="' + state.activeTab + '"]');
             if (tabBtn) tabBtn.click();
+        }
+        // 整页通过 ?tool=xxx 打开时，强制定位到该工具
+        if (pendingTool) {
+            const toolBtn = document.querySelector('.tab-btn[data-tab="' + pendingTool + '"], .nav-btn[data-tab="' + pendingTool + '"]');
+            if (toolBtn) toolBtn.click();
         }
     });
 
@@ -785,4 +792,400 @@
             }
         });
     });
+
+    // ==================== 视频解析（MP4 / MOV）====================
+    (function setupMediaTab() {
+        const SUPPORTED = /\.(mp4|mov)$/i;
+        const dropEl = document.getElementById('media-drop');
+        const fileInput = document.getElementById('media-file');
+        const pickBtn = document.getElementById('media-pick');
+        const metaEl = document.getElementById('media-meta');
+        const containerEl = document.getElementById('media-container');
+        const tracksEl = document.getElementById('media-tracks');
+        const canvas = document.getElementById('media-bitrate-canvas');
+        const windowInput = document.getElementById('media-window');
+        const windowVal = document.getElementById('media-window-val');
+        const chartJson = document.getElementById('media-chart-json');
+        const statPeak = document.getElementById('media-stat-peak');
+        const statAvg = document.getElementById('media-stat-avg');
+        const statMin = document.getElementById('media-stat-min');
+        if (!fileInput) return;
+
+        let currentSamples = null; // { video: [{t,dur,size}], audio: [...] }
+        let currentDuration = 0;
+        let currentSize = 0;
+        let currentFileName = '';
+
+        function fmtSize(bytes) {
+            if (bytes >= 1024 * 1024 * 1024) return (bytes / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+            if (bytes >= 1024 * 1024) return (bytes / 1024 / 1024).toFixed(2) + ' MB';
+            if (bytes >= 1024) return (bytes / 1024).toFixed(1) + ' KB';
+            return bytes + ' B';
+        }
+
+        function fmtBitrate(bps) {
+            if (bps >= 1e6) return (bps / 1e6).toFixed(2) + ' Mbps';
+            if (bps >= 1e3) return (bps / 1e3).toFixed(0) + ' kbps';
+            return Math.round(bps) + ' bps';
+        }
+
+        function fmtDuration(sec) {
+            if (!isFinite(sec)) return '--';
+            const h = Math.floor(sec / 3600);
+            const m = Math.floor((sec % 3600) / 60);
+            const s = Math.floor(sec % 60);
+            const ms = Math.round((sec - Math.floor(sec)) * 1000);
+            const pad2 = function (n) { return n < 10 ? '0' + n : '' + n; };
+            return (h > 0 ? h + ':' : '') + pad2(m) + ':' + pad2(s) + '.' + pad2(Math.floor(ms / 10));
+        }
+
+        function showError(msg) {
+            metaEl.innerHTML = '<div class="media-err">' + msg + '</div>';
+        }
+
+        pickBtn.addEventListener('click', function () { fileInput.click(); });
+        dropEl.addEventListener('dragover', function (e) { e.preventDefault(); dropEl.classList.add('over'); });
+        dropEl.addEventListener('dragleave', function () { dropEl.classList.remove('over'); });
+        dropEl.addEventListener('drop', function (e) {
+            e.preventDefault();
+            dropEl.classList.remove('over');
+            if (e.dataTransfer.files && e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+        });
+        fileInput.addEventListener('change', function () {
+            if (fileInput.files && fileInput.files[0]) handleFile(fileInput.files[0]);
+        });
+
+        function handleFile(file) {
+            metaEl.innerHTML = '';
+            containerEl.innerHTML = '';
+            tracksEl.innerHTML = '';
+            currentSamples = null;
+            currentFileName = file.name || '';
+
+            const name = currentFileName;
+            if (!SUPPORTED.test(name) && file.type !== 'video/mp4' && file.type !== 'video/quicktime') {
+                showError(_('mediaUnsupported'));
+                return;
+            }
+
+            metaEl.innerHTML =
+                '<div class="kv-row"><dt>' + _('mediaFileName') + '</dt><dd>' + escapeHtml(name) + '</dd></div>' +
+                '<div class="kv-row"><dt>' + _('mediaFileSize') + '</dt><dd>' + fmtSize(file.size) + '</dd></div>' +
+                '<div class="kv-row"><dt>' + _('mediaFileType') + '</dt><dd>' + (file.type || '—') + '</dd></div>';
+            metaEl.style.display = 'block';
+
+            const reader = new FileReader();
+            reader.onload = function () {
+                try {
+                    parseBuffer(new Uint8Array(reader.result));
+                } catch (err) {
+                    showError(_('mediaParseError') + err.message);
+                }
+            };
+            reader.onerror = function () { showError(_('mediaParseError') + 'read failed'); };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function escapeHtml(s) {
+            return String(s).replace(/[&<>"']/g, function (c) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+            });
+        }
+
+        function parseBuffer(uint8) {
+            if (typeof MP4Box === 'undefined') {
+                showError(_('mediaLibMissing'));
+                return;
+            }
+            const mp4 = MP4Box.createFile();
+            let fileSize = uint8.byteLength;
+            let pending = 0;
+            let gotReady = false;
+            let extractionDone = 0;
+            let totalTracks = 0;
+            const sampleStore = { video: [], audio: [] };
+
+            mp4.onError = function (e) { showError(_('mediaParseError') + e); };
+
+            mp4.onReady = function (info) {
+                gotReady = true;
+                currentDuration = info.duration / info.timescale;
+                currentSize = fileSize;
+                renderContainer(info, fileSize);
+                renderTracks(info);
+
+                // 逐轨提取 sample 用于精确码率曲线
+                const tracks = info.tracks || [];
+                totalTracks = tracks.length;
+                if (totalTracks === 0) { currentSamples = null; drawMain(); return; }
+
+                tracks.forEach(function (tr) {
+                    const kind = tr.type === 'video' ? 'video' : (tr.type === 'audio' ? 'audio' : null);
+                    if (!kind) return;
+                    pending++;
+                    mp4.setExtractionOptions(tr.id, { kind: kind }, { nbSamples: Infinity });
+                });
+                if (pending === 0) { currentSamples = null; drawMain(); return; }
+                mp4.onSamples = function (id, user, samples) {
+                    samples.forEach(function (s) {
+                        sampleStore[user.kind].push({
+                            t: s.dts / s.timescale,
+                            dur: s.duration / s.timescale,
+                            size: s.size
+                        });
+                    });
+                    mp4.releaseUsedSamples(id, samples[samples.length - 1].number);
+                    extractionDone++;
+                    if (extractionDone >= pending) {
+                        currentSamples = sampleStore;
+                        drawMain();
+                    }
+                };
+                mp4.start();
+            };
+
+            // 分块喂入数据
+            const CHUNK = 1024 * 1024;
+            let offset = 0;
+            function append() {
+                const end = Math.min(offset + CHUNK, uint8.byteLength);
+                const buf = uint8.subarray(offset, end).buffer.slice(0);
+                buf.fileStart = offset;
+                mp4.appendBuffer(buf);
+                offset = end;
+                if (offset < uint8.byteLength) {
+                    setTimeout(append, 0);
+                } else {
+                    mp4.flush();
+                }
+            }
+            append();
+        }
+
+        function renderContainer(info, fileSize) {
+            const dur = info.duration / info.timescale;
+            const overallBps = dur > 0 ? (fileSize * 8) / dur : 0;
+            const fmt = /\.mov$/i.test(currentFileName) ? 'MOV' : 'MP4';
+            const rows = [
+                ['mediaDuration', fmtDuration(dur)],
+                ['mediaFragmented', info.fragmented ? _('mediaYes') : _('mediaNo')],
+                ['mediaOverallBitrate', fmtBitrate(overallBps)]
+            ];
+            containerEl.innerHTML = rows.map(function (r) {
+                return '<div class="kv-row"><dt>' + _(r[0]) + '</dt><dd>' + escapeHtml(String(r[1])) + '</dd></div>';
+            }).join('');
+        }
+
+        function renderTracks(info) {
+            const tracks = info.tracks || [];
+            if (tracks.length === 0) {
+                tracksEl.innerHTML = '<div class="media-empty">' + _('mediaNoTracks') + '</div>';
+                return;
+            }
+            tracksEl.innerHTML = tracks.map(function (tr) {
+                const head = '<div class="jwt-section"><div class="jwt-head' +
+                    (tr.type === 'audio' ? ' audio' : '') + '">' +
+                    (tr.type === 'video' ? _('mediaTrackVideo') : tr.type === 'audio' ? _('mediaTrackAudio') : tr.type) +
+                    ' #' + tr.id + '</div>' +
+                    '<dl class="kv">';
+                const rows = [];
+                rows.push(['mediaCodec', tr.codec || '—']);
+                const dur = tr.duration && tr.timescale ? tr.duration / tr.timescale : 0;
+                rows.push(['mediaTrackDuration', fmtDuration(dur)]);
+                rows.push(['mediaBitrate', fmtBitrate(tr.bitrate || 0)]);
+                rows.push(['mediaSamples', tr.nb_samples != null ? tr.nb_samples : '—']);
+                if (tr.type === 'video' && tr.video) {
+                    rows.push(['mediaResolution', (tr.video.width || '?') + ' × ' + (tr.video.height || '?')]);
+                    const fr = (tr.nb_samples && dur) ? (tr.nb_samples / dur) : 0;
+                    rows.push(['mediaFrameRate', fr ? fr.toFixed(3) + ' fps' : '—']);
+                }
+                if (tr.type === 'audio' && tr.audio) {
+                    rows.push(['mediaSampleRate', tr.audio.sample_rate ? tr.audio.sample_rate + ' Hz' : '—']);
+                    rows.push(['mediaChannels', tr.audio.channel_count != null ? tr.audio.channel_count : '—']);
+                    rows.push(['mediaSampleSize', tr.audio.sample_size ? tr.audio.sample_size + ' bit' : '—']);
+                }
+                const body = rows.map(function (r) {
+                    return '<div class="kv-row"><dt>' + _(r[0]) + '</dt><dd>' + escapeHtml(String(r[1])) + '</dd></div>';
+                }).join('');
+                return head + body + '</dl></div>';
+            }).join('');
+        }
+
+        function aggregateBitrate(samples, windowSec) {
+            if (!samples || samples.length === 0) return [];
+            let maxT = 0;
+            samples.forEach(function (s) { if (s.t + s.dur > maxT) maxT = s.t + s.dur; });
+            if (maxT <= 0) return [];
+            const segCount = Math.max(1, Math.ceil(maxT / windowSec));
+            const buckets = new Array(segCount).fill(0);
+            const bucketDur = new Array(segCount).fill(0);
+            samples.forEach(function (s) {
+                const startSeg = Math.floor(s.t / windowSec);
+                const endSeg = Math.floor((s.t + s.dur) / windowSec);
+                const seg = Math.min(startSeg, segCount - 1);
+                buckets[seg] += s.size * 8;
+                bucketDur[seg] += s.dur;
+            });
+            const out = [];
+            for (let i = 0; i < segCount; i++) {
+                const dur = bucketDur[i] || windowSec;
+                out.push({
+                    t: (i + 0.5) * windowSec,
+                    kbps: (buckets[i] / dur) / 1000
+                });
+            }
+            return out;
+        }
+
+        function drawChart(targetCanvas, statEls, winInput, winValEl, jsonOut) {
+            const canvas = targetCanvas;
+            const windowSec = parseInt(winInput.value, 10) || 2;
+            if (winValEl) winValEl.textContent = windowSec;
+
+            // HiDPI 适配：画布逻辑尺寸取自 CSS 高度，宽度取容器宽度
+            const cssW = canvas.clientWidth || 760;
+            const cssH = canvas.clientHeight || 300;
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = Math.round(cssW * dpr);
+            canvas.height = Math.round(cssH * dpr);
+            const ctx = canvas.getContext('2d');
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            const W = cssW, H = cssH;
+            ctx.clearRect(0, 0, W, H);
+
+            const hasData = currentSamples &&
+                (currentSamples.video.length > 0 || currentSamples.audio.length > 0);
+
+            if (!hasData) {
+                ctx.fillStyle = getCss('--text-3', '#888');
+                ctx.font = '13px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText(_('mediaChartNoData'), W / 2, H / 2);
+                ctx.textAlign = 'left';
+                if (statEls) { statEls.peak.textContent = statEls.avg.textContent = statEls.min.textContent = '—'; }
+                if (jsonOut) jsonOut.value = '';
+                return;
+            }
+
+            const segs = aggregateBitrate(currentSamples.video, windowSec);
+            const segsAudio = aggregateBitrate(currentSamples.audio, windowSec);
+            const all = segs.concat(segsAudio);
+
+            // 统计条：峰值 / 平均 / 谷值（仅视频轨，更反映画质波动）
+            const src = segs.length ? segs : all;
+            const vals = src.map(function (s) { return s.kbps; });
+            const peak = Math.max.apply(null, vals);
+            const min = Math.min.apply(null, vals);
+            const avg = vals.reduce(function (a, b) { return a + b; }, 0) / vals.length;
+            if (statEls) {
+                statEls.peak.textContent = fmtBitrate(peak * 1000);
+                statEls.avg.textContent = fmtBitrate(avg * 1000);
+                statEls.min.textContent = fmtBitrate(min * 1000);
+            }
+
+            const maxKbps = Math.max.apply(null, all.map(function (s) { return s.kbps; }));
+            const maxT = all[all.length - 1].t;
+            const padL = 56, padR = 14, padT = 28, padB = 40;
+            const plotW = W - padL - padR;
+            const plotH = H - padT - padB;
+
+            function xOf(t) { return padL + (maxT > 0 ? t / maxT : 0) * plotW; }
+            function yOf(kbps) { return padT + plotH - (maxKbps > 0 ? kbps / maxKbps : 0) * plotH; }
+
+            // 网格 + Y 轴刻度
+            ctx.strokeStyle = getCss('--line-2', '#d3d8e0');
+            ctx.fillStyle = getCss('--text-3', '#888');
+            ctx.font = '11px sans-serif';
+            ctx.textAlign = 'left';
+            ctx.lineWidth = 1;
+            const yTicks = 4;
+            for (let i = 0; i <= yTicks; i++) {
+                const kbps = maxKbps * i / yTicks;
+                const y = yOf(kbps);
+                ctx.beginPath();
+                ctx.moveTo(padL, y);
+                ctx.lineTo(W - padR, y);
+                ctx.stroke();
+                ctx.fillText(Math.round(kbps) + '', 6, y + 3);
+            }
+            // Y 轴单位（置于绘图区左上角，避免与刻度值重叠）
+            ctx.fillStyle = getCss('--text-2', '#555');
+            ctx.fillText(_('mediaChartYUnit'), padL, 14);
+            // X 轴刻度
+            const xTicks = 5;
+            for (let i = 0; i <= xTicks; i++) {
+                const t = maxT * i / xTicks;
+                const x = xOf(t);
+                ctx.fillText(fmtDuration(t), x - 12, H - 22);
+            }
+            // X 轴单位（置于绘图区右下角，与刻度值拉开间距）
+            ctx.fillStyle = getCss('--text-2', '#555');
+            ctx.textAlign = 'right';
+            ctx.fillText(_('mediaChartXUnit'), W - padR, H - 6);
+            ctx.textAlign = 'left';
+
+            // 绘制曲线
+            function plot(segArr, color) {
+                if (segArr.length === 0) return;
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 1.8;
+                ctx.lineJoin = 'round';
+                ctx.beginPath();
+                segArr.forEach(function (s, i) {
+                    const x = xOf(s.t), y = yOf(s.kbps);
+                    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                });
+                ctx.stroke();
+                // 填充
+                ctx.lineTo(xOf(segArr[segArr.length - 1].t), padT + plotH);
+                ctx.lineTo(xOf(segArr[0].t), padT + plotH);
+                ctx.closePath();
+                ctx.globalAlpha = 0.12;
+                ctx.fillStyle = color;
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            }
+            plot(segs, getCss('--teal', '#2dd4bf'));
+            plot(segsAudio, getCss('--amber', '#f5a623'));
+
+            // 图例
+            ctx.font = '11px sans-serif';
+            ctx.fillStyle = getCss('--teal', '#2dd4bf');
+            ctx.fillText('■ ' + _('mediaTrackVideo'), padL + 6, padT + 10);
+            ctx.fillStyle = getCss('--amber', '#f5a623');
+            ctx.fillText('■ ' + _('mediaTrackAudio'), padL + 90, padT + 10);
+
+            // 复制数据
+            if (jsonOut) {
+                jsonOut.value = JSON.stringify(all.map(function (s) {
+                    return { t: +s.t.toFixed(3), kbps: +s.kbps.toFixed(1) };
+                }), null, 2);
+            }
+        }
+
+        // 主面板画布 + 统计元素
+        const mainStats = { peak: statPeak, avg: statAvg, min: statMin };
+        function drawMain() {
+            drawChart(canvas, mainStats, windowInput, windowVal, chartJson);
+        }
+
+        // 区间滑杆调整窗口时重绘
+        windowInput.addEventListener('input', function () {
+            windowVal.textContent = windowInput.value;
+            if (currentSamples) drawMain();
+        });
+
+        // 主画布尺寸变化时重绘（响应式）
+        if (window.ResizeObserver) {
+            new ResizeObserver(function () { if (currentSamples) drawMain(); }).observe(canvas);
+        }
+        window.addEventListener('resize', function () {
+            if (currentSamples) drawMain();
+        });
+
+        function getCss(varName, fallback) {
+            const v = getComputedStyle(document.documentElement).getPropertyValue(varName);
+            return (v && v.trim()) || fallback;
+        }
+    })();
 })();
