@@ -84,6 +84,8 @@
   "mediaUnsupported": { "message": "不支持的格式：仅支持 MP4 / MOV 文件。" },
   "mediaLibMissing": { "message": "解析库未加载（vendor/mp4box.all.js）。" },
   "mediaParseError": { "message": "解析失败：" },
+  "mediaProgressReading": { "message": "读取中" },
+  "mediaProgressParsing": { "message": "解析中…" },
   "mediaFileInfo": { "message": "文件信息" },
   "mediaDuration": { "message": "总时长" },
   "mediaFragmented": { "message": "分片封装" },

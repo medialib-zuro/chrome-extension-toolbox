@@ -84,6 +84,8 @@
   "mediaUnsupported": { "message": "Unsupported format: only MP4 / MOV files are supported." },
   "mediaLibMissing": { "message": "Parser library not loaded (vendor/mp4box.all.js)." },
   "mediaParseError": { "message": "Parse failed: " },
+  "mediaProgressReading": { "message": "Reading" },
+  "mediaProgressParsing": { "message": "Parsing…" },
   "mediaFileInfo": { "message": "File Info" },
   "mediaDuration": { "message": "Duration" },
   "mediaFragmented": { "message": "Fragmented" },

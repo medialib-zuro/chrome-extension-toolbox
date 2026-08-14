@@ -809,13 +809,15 @@
         const statPeak = document.getElementById('media-stat-peak');
         const statAvg = document.getElementById('media-stat-avg');
         const statMin = document.getElementById('media-stat-min');
+        const progressEl = document.getElementById('media-progress');
+        const progressFill = document.getElementById('media-progress-fill');
+        const progressText = document.getElementById('media-progress-text');
         if (!fileInput) return;
 
-        let currentSamples = null; // { video: [{t,dur,size}], audio: [...] }
-        let currentDuration = 0;
-        let currentSize = 0;
+        let currentSamples = null; // 方案 C：{ video:{size,dur,bucketSec}[], audio:{...} } 或 null
         let currentFileName = '';
         let currentBoxTree = null; // 顶层 box 数组（已剔除 mdat）
+        let currentDuration = 0;   // 真实媒体时长（秒），用于曲线 X 轴归一化
 
         function fmtSize(bytes) {
             if (bytes >= 1024 * 1024 * 1024) return (bytes / 1024 / 1024 / 1024).toFixed(2) + ' GB';
@@ -856,12 +858,28 @@
             if (fileInput.files && fileInput.files[0]) handleFile(fileInput.files[0]);
         });
 
+        function showProgress(ratio, label) {
+            if (!progressEl) return;
+            progressEl.hidden = false;
+            const pct = Math.max(0, Math.min(1, ratio)) * 100;
+            progressFill.style.width = pct.toFixed(1) + '%';
+            progressText.textContent = label;
+        }
+
+        function hideProgress() {
+            if (!progressEl) return;
+            progressEl.hidden = true;
+            progressFill.style.width = '0%';
+            progressText.textContent = '';
+        }
+
         function handleFile(file) {
             metaEl.innerHTML = '';
             containerEl.innerHTML = '';
             tracksEl.innerHTML = '';
             currentSamples = null;
             currentFileName = file.name || '';
+            hideProgress();
 
             const name = currentFileName;
             if (!SUPPORTED.test(name) && file.type !== 'video/mp4' && file.type !== 'video/quicktime') {
@@ -875,16 +893,96 @@
                 '<div class="kv-row"><dt>' + _('mediaFileType') + '</dt><dd>' + (file.type || '—') + '</dd></div>';
             metaEl.style.display = 'block';
 
-            const reader = new FileReader();
-            reader.onload = function () {
-                try {
-                    parseBuffer(new Uint8Array(reader.result));
-                } catch (err) {
-                    showError(_('mediaParseError') + err.message);
+            // 优先使用流式读取，避免一次性把整份文件读入内存（方案 B）
+            if (file.stream && typeof file.stream === 'function') {
+                streamParse(file);
+            } else {
+                const reader = new FileReader();
+                reader.onload = function () {
+                    try {
+                        showProgress(1, _('mediaProgressParsing'));
+                        parseBuffer(new Uint8Array(reader.result), function () { hideProgress(); });
+                    } catch (err) {
+                        hideProgress();
+                        showError(_('mediaParseError') + err.message);
+                    }
+                };
+                reader.onerror = function () { hideProgress(); showError(_('mediaParseError') + 'read failed'); };
+                reader.readAsArrayBuffer(file);
+            }
+        }
+
+        // 流式分块读取并边读边喂给同一个 MP4Box 实例（方案 B：不一次性读入整份文件）
+        function streamParse(file) {
+            const reader = file.stream().getReader();
+            const CHUNK = 4 * 1024 * 1024;
+            let offset = 0;            // 整文件累计读取字节数（= 全局 fileStart）
+            let buffer = new Uint8Array(CHUNK);
+            let bufLen = 0;
+            let cancelled = false;
+            let finished = false;
+
+            // 单一 mp4 实例：流式读取的所有块都必须喂给同一个实例
+            const made = createMp4(file.size, function () { hideProgress(); }, function () { cancelled = true; });
+            const mp4 = made.mp4;
+            const markDone = made.markDone;
+            const SMALL = 1024 * 1024;
+
+            function feedToParser(slice, start) {
+                const total = slice.byteLength;
+                let off = 0;
+                function append() {
+                    if (cancelled) return;
+                    const end = Math.min(off + SMALL, total);
+                    const buf = slice.subarray(off, end).slice().buffer;
+                    buf.fileStart = start + off;
+                    mp4.appendBuffer(buf);
+                    off = end;
+                    if (off < total) {
+                        setTimeout(append, 0);
+                    } else if (start + total >= file.size) {
+                        // 最后一块：flush 后所有 onSamples 已同步处理，统一收尾
+                        mp4.flush();
+                        markDone();
+                    }
                 }
-            };
-            reader.onerror = function () { showError(_('mediaParseError') + 'read failed'); };
-            reader.readAsArrayBuffer(file);
+                append();
+            }
+
+            function flushBuffer(onDone) {
+                if (bufLen === 0) { if (onDone) onDone(); return; }
+                const start = offset - bufLen;
+                const slice = buffer.subarray(0, bufLen);
+                buffer = new Uint8Array(CHUNK);
+                bufLen = 0;
+                feedToParser(slice, start);
+                if (onDone) onDone();
+            }
+
+            function pump() {
+                reader.read().then(function (res) {
+                    if (cancelled || finished) return;
+                    if (res.done) {
+                        // 收尾：把剩余缓冲作为最后一块喂入（feedToParser 内会 flush 并 markDone）
+                        flushBuffer();
+                        return;
+                    }
+                    const chunk = res.value;
+                    offset += chunk.length;
+                    showProgress(offset / file.size, _('mediaProgressReading') + ' ' + fmtSize(offset) + ' / ' + fmtSize(file.size));
+                    if (bufLen + chunk.length > buffer.length) flushBuffer();
+                    buffer.set(chunk, bufLen);
+                    bufLen += chunk.length;
+                    if (bufLen === buffer.length) flushBuffer();
+                    pump();
+                }).catch(function (err) {
+                    if (cancelled || finished) return;
+                    finished = true;
+                    hideProgress();
+                    showError(_('mediaParseError') + (err && err.message ? err.message : 'stream read failed'));
+                });
+            }
+            pump();
         }
 
         function escapeHtml(s) {
@@ -893,87 +991,157 @@
             });
         }
 
-        function parseBuffer(uint8) {
-            if (typeof MP4Box === 'undefined') {
-                showError(_('mediaLibMissing'));
-                return;
-            }
-            const mp4 = MP4Box.createFile();
-            let fileSize = uint8.byteLength;
-            let pending = 0;
-            let gotReady = false;
-            let extractionDone = 0;
-            let totalTracks = 0;
-            const sampleStore = { video: [], audio: [] };
+        // 创建并配置 MP4Box 实例
+        // 内存控制：保留 mdat（createFile() 默认），但用 nbSamples:1000 分批回调 +
+        //   onSamples 内 releaseUsedSamples 即时释放，使峰值内存仅取决于单批 sample 数。
+        //   （注意：createFile(false) 会 discardMdatData，导致 getSample 取不到 mdat 字节，
+        //    onSamples 永不触发 → 无曲线，故不能用。）
+        // 方案 C：onSamples 阶段按 1s 细粒度桶聚合，仅保留聚合桶而非每帧对象；
+        //   动态扩容 + 记录真实最大下标，确保短视频/异常时间基下曲线也能覆盖到末尾。
+        // 统一的防抖重绘：聚合桶可能被 onSamples 在 markDone 之后才填充（MP4Box 在
+        // start() 后会对后续 appendBuffer/flush 异步触发 onSamples），故 MarkDone 时
+        // 可能尚未拿到数据。用 rAF 防抖，让“晚到”的 sample 也能被绘制出来。
+        // 采用“尾沿防抖”：onSamples 在 markDone 后会跨多个 setTimeout 微任务分批到达，
+        // 每批都触发一次会造成大量重复重绘。这里用定时器尾沿合并——只要还陆续有新数据
+        // 到达，就不断重置计时，直到数据停止 60ms 后才真正重绘一次。
+        let drawTimer = null;
+        function scheduleDraw() {
+            if (drawTimer) clearTimeout(drawTimer);
+            drawTimer = setTimeout(function () {
+                drawTimer = null;
+                if (currentSamples) drawMain();
+            }, 60);
+        }
 
-            mp4.onError = function (e) { showError(_('mediaParseError') + e); };
+        function createMp4(fileSize, onFinish, onError) {
+            const mp4 = MP4Box.createFile();
+            let finished = false;
+            const BUCKET_SEC = 1; // 聚合桶粒度（秒）
+            const agg = { video: null, audio: null };
+            let maxIdxSeen = 0;   // 实际聚合到的最大桶下标（不依赖 info.duration 估算）
+
+            function finish() {
+                if (finished) return;
+                finished = true;
+                if (onFinish) onFinish();
+            }
+
+            mp4.onError = function (e) {
+                showError(_('mediaParseError') + e);
+                if (onError) onError();
+                finish();
+            };
 
             mp4.onReady = function (info) {
-                gotReady = true;
-                currentDuration = info.duration / info.timescale;
-                currentSize = fileSize;
-                renderContainer(info, fileSize);
+                const fileDuration = (info.isFragmented && info.fragment_duration != null ? info.fragment_duration : info.duration) / info.timescale;
+                currentDuration = fileDuration; // 真实时长，供曲线 X 轴归一化使用
+                renderContainer(info, fileDuration, fileSize);
                 renderTracks(info);
 
                 // 捕获 box 树（mdat 作为叶节点显示，仅展示大小/偏移，不展开）
                 currentBoxTree = (mp4.boxes || []).filter(function (b) { return b && b.type; });
                 renderBoxTreeWithExpanded([]);
 
+                // 统一用动态扩容 + 记录真实最大下标，确保曲线覆盖到实际数据末尾。
+                const init = Math.ceil((fileDuration > 0 ? fileDuration : 0) / BUCKET_SEC) + 2;
+                agg.video = makeBuckets(init);
+                agg.audio = makeBuckets(init);
+
+                function makeBuckets(n) {
+                    return { size: new Float64Array(n), dur: new Float64Array(n), bucketSec: BUCKET_SEC, cap: n };
+                }
+                function ensureCap(arr, idx) {
+                    if (idx < arr.cap) return;
+                    let n = arr.cap;
+                    while (n <= idx) n *= 2;
+                    const ns = new Float64Array(n), nd = new Float64Array(n);
+                    ns.set(arr.size); nd.set(arr.dur);
+                    arr.size = ns; arr.dur = nd; arr.cap = n;
+                }
+
                 // 逐轨提取 sample 用于精确码率曲线
                 const tracks = info.tracks || [];
-                totalTracks = tracks.length;
-                if (totalTracks === 0) { currentSamples = null; drawMain(); return; }
+                const totalTracks = tracks.length;
+                if (totalTracks === 0) { currentSamples = null; return; }
 
                 tracks.forEach(function (tr) {
                     const kind = tr.type === 'video' ? 'video' : (tr.type === 'audio' ? 'audio' : null);
                     if (!kind) return;
-                    pending++;
-                    mp4.setExtractionOptions(tr.id, { kind: kind }, { nbSamples: Infinity });
+                    // 分批回调，配合 releaseUsedSamples 控制内存峰值
+                    mp4.setExtractionOptions(tr.id, { kind: kind }, { nbSamples: 1000 });
                 });
-                if (pending === 0) { currentSamples = null; drawMain(); return; }
                 mp4.onSamples = function (id, user, samples) {
+                    const arr = agg[user.kind];
+                    if (!arr) return;
                     samples.forEach(function (s) {
-                        sampleStore[user.kind].push({
-                            t: s.dts / s.timescale,
-                            dur: s.duration / s.timescale,
-                            size: s.size
-                        });
+                        const tSec = s.dts / s.timescale;
+                        let idx = Math.floor(tSec / BUCKET_SEC);
+                        if (idx < 0) idx = 0;
+                        ensureCap(arr, idx);
+                        if (idx > maxIdxSeen) maxIdxSeen = idx;
+                        arr.size[idx] += s.size * 8;                       // 累计比特数
+                        arr.dur[idx] += s.duration / s.timescale;          // 累计秒数
                     });
                     mp4.releaseUsedSamples(id, samples[samples.length - 1].number);
-                    extractionDone++;
-                    if (extractionDone >= pending) {
-                        currentSamples = sampleStore;
-                        drawMain();
-                    }
+                    // 若 markDone 已先执行（数据晚到），触发尾沿防抖重绘
+                    if (finished) scheduleDraw();
                 };
+                // 进入提取阶段（onSamples 会在 appendBuffer/flush 时同步回调）
+                showProgress(1, _('mediaProgressParsing'));
                 mp4.start();
             };
 
-            // 分块喂入数据
+            // 外部在 mp4.flush() 返回后调用：此时所有 onSamples 已同步处理完毕
+            function markDone() {
+                // 注意：nbSamples:1000 让 onSamples 在 flush() 之后仍会异步分批回调，
+                // markDone 此刻若按 maxIdxSeen 截断会过早（只到前几批）。
+                // 故此处不做截断——agg 数组由 ensureCap 动态扩容，最终数据在
+                // 所有 onSamples 落地后已是完整的；drawChart 自行按“最后非空桶”收尾。
+                currentSamples = agg;
+                scheduleDraw();   // 尾沿防抖重绘，兼容 onSamples 晚于 markDone 的情况
+                finish();
+            }
+
+            return { mp4: mp4, markDone: markDone };
+        }
+
+        // 非流式回退：整块读入后一次性喂给单个 MP4Box 实例
+        function parseBuffer(uint8, onFinish) {
+            if (typeof MP4Box === 'undefined') {
+                showError(_('mediaLibMissing'));
+                if (onFinish) onFinish();
+                return;
+            }
+            const fileSize = uint8.byteLength;
+            const made = createMp4(fileSize, onFinish);
+            const mp4 = made.mp4;
+            const markDone = made.markDone;
             const CHUNK = 1024 * 1024;
+            const total = uint8.byteLength;
             let offset = 0;
             function append() {
-                const end = Math.min(offset + CHUNK, uint8.byteLength);
-                const buf = uint8.subarray(offset, end).buffer.slice(0);
+                const end = Math.min(offset + CHUNK, total);
+                const buf = uint8.subarray(offset, end).slice().buffer;
                 buf.fileStart = offset;
                 mp4.appendBuffer(buf);
                 offset = end;
-                if (offset < uint8.byteLength) {
+                if (offset < total) {
                     setTimeout(append, 0);
                 } else {
                     mp4.flush();
+                    // 所有 onSamples 已同步处理完毕，统一收尾
+                    markDone();
                 }
             }
             append();
         }
 
-        function renderContainer(info, fileSize) {
+        function renderContainer(info, fileDuration, fileSize) {
             const fragmented = info.isFragmented;
-            const dur = (fragmented && info.fragment_duration != null ? info.fragment_duration : info.duration) / info.timescale;
-            const overallBps = dur > 0 ? (fileSize * 8) / dur : 0;
+            const overallBps = fileDuration > 0 ? (fileSize * 8) / fileDuration : 0;
             const fmt = /\.mov$/i.test(currentFileName) ? 'MOV' : 'MP4';
             const rows = [
-                ['mediaDuration', fmtDuration(dur)],
+                ['mediaDuration', fmtDuration(fileDuration)],
                 ['mediaFragmented', fragmented ? _('mediaYes') : _('mediaNo')],
                 ['mediaOverallBitrate', fmtBitrate(overallBps)]
             ];
@@ -1019,28 +1187,45 @@
             }).join('');
         }
 
-        function aggregateBitrate(samples, windowSec) {
-            if (!samples || samples.length === 0) return [];
-            let maxT = 0;
-            samples.forEach(function (s) { if (s.t + s.dur > maxT) maxT = s.t + s.dur; });
-            if (maxT <= 0) return [];
-            const segCount = Math.max(1, Math.ceil(maxT / windowSec));
-            const buckets = new Array(segCount).fill(0);
-            const bucketDur = new Array(segCount).fill(0);
-            samples.forEach(function (s) {
-                const startSeg = Math.floor(s.t / windowSec);
-                const endSeg = Math.floor((s.t + s.dur) / windowSec);
-                const seg = Math.min(startSeg, segCount - 1);
-                buckets[seg] += s.size * 8;
-                bucketDur[seg] += s.dur;
-            });
+        // 方案 C：由 1s 细粒度聚合桶按 windowSec 合并出码率曲线（拖动滑杆时仅做轻量合并）
+        function hasBucketData(arr) {
+            if (!arr || !arr.size) return false;
+            for (let i = 0; i < arr.size.length; i++) {
+                if (arr.size[i] !== 0 || arr.dur[i] !== 0) return true;
+            }
+            return false;
+        }
+
+        // 最后非空桶下标：排除 ensureCap 翻倍扩容留下的尾部空桶，
+        // 同时避免末端/谷值被空桶的 0 污染。
+        function lastDataIdx(arr) {
+            if (!arr || !arr.size) return -1;
+            let last = -1;
+            for (let i = 0; i < arr.size.length; i++) {
+                if (arr.size[i] !== 0 || arr.dur[i] !== 0) last = i;
+            }
+            return last;
+        }
+
+        // t 真实秒数在 drawChart 中按 currentDuration 归一化映射。
+        function aggregateFromBuckets(arr, windowSec) {
+            if (!arr || !arr.size || arr.size.length === 0) return [];
+            const step = Math.max(1, Math.round(windowSec / arr.bucketSec));
+            const last = lastDataIdx(arr); // 仅聚合到末有效桶，丢弃扩容尾随空桶
+            if (last < 0) return [];
             const out = [];
-            for (let i = 0; i < segCount; i++) {
-                const dur = bucketDur[i] || windowSec;
-                out.push({
-                    t: (i + 0.5) * windowSec,
-                    kbps: (buckets[i] / dur) / 1000
-                });
+            for (let i = 0; i <= last; i += step) {
+                let bits = 0, dur = 0;
+                const end = Math.min(i + step, last + 1);
+                for (let j = i; j < end; j++) { bits += arr.size[j]; dur += arr.dur[j]; }
+                // 纯空桶（无该轨数据）直接跳过：不生成零值点，末端自然收尾、
+                // 谷值不被空桶污染。
+                if (bits === 0 && dur === 0) continue;
+                const t = i + step / 2; // ordinal 桶序号（未乘 bucketSec）
+                // 有比特但累计时长≈0（舍入或单帧）时，用整 step 时长兜底，
+                // 最多压到平均码率，避免被错误算成 0。
+                const d = dur > 0 ? dur : step * arr.bucketSec;
+                out.push({ t: t, kbps: (bits / d) / 1000 });
             }
             return out;
         }
@@ -1062,7 +1247,8 @@
             ctx.clearRect(0, 0, W, H);
 
             const hasData = currentSamples &&
-                (currentSamples.video.length > 0 || currentSamples.audio.length > 0);
+                ((currentSamples.video && currentSamples.video.size && hasBucketData(currentSamples.video)) ||
+                 (currentSamples.audio && currentSamples.audio.size && hasBucketData(currentSamples.audio)));
 
             if (!hasData) {
                 ctx.fillStyle = getCss('--text-3', '#888');
@@ -1075,12 +1261,18 @@
                 return;
             }
 
-            const segs = aggregateBitrate(currentSamples.video, windowSec);
-            const segsAudio = aggregateBitrate(currentSamples.audio, windowSec);
-            const all = segs.concat(segsAudio);
+            const segs = aggregateFromBuckets(currentSamples.video, windowSec);
+            const segsAudio = aggregateFromBuckets(currentSamples.audio, windowSec);
+
+            // 末有效数据桶序号：取最后非空桶（排除 ensureCap 翻倍留下的尾部空桶），
+            // 作为归一化基准，避免 X 轴被无效空桶拉伸。
+            function lastDataT(arr) {
+                const last = lastDataIdx(arr);
+                return last >= 0 ? last + 1 : 0; // +1 与 aggregateFromBuckets 的 ordinal 对齐
+            }
 
             // 统计条：峰值 / 平均 / 谷值（仅视频轨，更反映画质波动）
-            const src = segs.length ? segs : all;
+            const src = segs.length ? segs : segsAudio;
             const vals = src.map(function (s) { return s.kbps; });
             const peak = Math.max.apply(null, vals);
             const min = Math.min.apply(null, vals);
@@ -1091,13 +1283,31 @@
                 statEls.min.textContent = fmtBitrate(min * 1000);
             }
 
-            const maxKbps = Math.max.apply(null, all.map(function (s) { return s.kbps; }));
-            const maxT = all[all.length - 1].t;
+            const maxKbps = Math.max(
+                segs.length ? Math.max.apply(null, segs.map(function (s) { return s.kbps; })) : 0,
+                segsAudio.length ? Math.max.apply(null, segsAudio.map(function (s) { return s.kbps; })) : 0
+            );
+
+            // 每条轨按各自桶序号 / 各自末桶序号 归一化到 [0, axisDur]，消除轨间尺度差。
+            const axisDur = currentDuration > 0 ? currentDuration
+                : (Math.max(
+                    lastDataT(currentSamples.video),
+                    lastDataT(currentSamples.audio)
+                ) * (currentSamples.video.bucketSec || 1));
+            const vLast = lastDataT(currentSamples.video);
+            const aLast = lastDataT(currentSamples.audio);
+            function normT(t, last) { return axisDur * (last > 0 ? t / last : 0); }
             const padL = 56, padR = 14, padT = 28, padB = 40;
             const plotW = W - padL - padR;
             const plotH = H - padT - padB;
 
-            function xOf(t) { return padL + (maxT > 0 ? t / maxT : 0) * plotW; }
+            // 把某轨的点序列映射到统一 X 轴（秒），用于绘制
+            function project(segsArr, last) {
+                return segsArr.map(function (s) { return { t: normT(s.t, last), kbps: s.kbps }; });
+            }
+            const vPts = project(segs, vLast);
+            const aPts = project(segsAudio, aLast);
+            function xOf(tSec) { return padL + (axisDur > 0 ? tSec / axisDur : 0) * plotW; }
             function yOf(kbps) { return padT + plotH - (maxKbps > 0 ? kbps / maxKbps : 0) * plotH; }
 
             // 网格 + Y 轴刻度
@@ -1119,13 +1329,20 @@
             // Y 轴单位（置于绘图区左上角，避免与刻度值重叠）
             ctx.fillStyle = getCss('--text-2', '#555');
             ctx.fillText(_('mediaChartYUnit'), padL, 14);
-            // X 轴刻度
+            // X 轴刻度（按统一真实时长 axisDur 显示）
+            // 边界保护：标签居中绘制，夹取时按各标签实际宽度内缩半个宽度，
+            // 保证整段文字（含右半边）都落在绘图区 [padL, W - padR] 内，不被边界裁切。
             const xTicks = 5;
+            const xMin = padL, xMax = W - padR;
+            ctx.textAlign = 'center';
             for (let i = 0; i <= xTicks; i++) {
-                const t = maxT * i / xTicks;
-                const x = xOf(t);
-                ctx.fillText(fmtDuration(t), x - 12, H - 22);
+                const tSec = axisDur * i / xTicks;
+                const label = fmtDuration(tSec);
+                const half = ctx.measureText(label).width / 2;
+                const x = Math.min(xMax - half, Math.max(xMin + half, xOf(tSec)));
+                ctx.fillText(label, x, H - 22);
             }
+            ctx.textAlign = 'left';
             // X 轴单位（置于绘图区右下角，与刻度值拉开间距）
             ctx.fillStyle = getCss('--text-2', '#555');
             ctx.textAlign = 'right';
@@ -1153,8 +1370,8 @@
                 ctx.fill();
                 ctx.globalAlpha = 1;
             }
-            plot(segs, getCss('--teal', '#2dd4bf'));
-            plot(segsAudio, getCss('--amber', '#f5a623'));
+            plot(vPts, getCss('--teal', '#2dd4bf'));
+            plot(aPts, getCss('--amber', '#f5a623'));
 
             // 图例
             ctx.font = '11px sans-serif';
@@ -1163,11 +1380,12 @@
             ctx.fillStyle = getCss('--amber', '#f5a623');
             ctx.fillText('■ ' + _('mediaTrackAudio'), padL + 90, padT + 10);
 
-            // 复制数据
+            // 复制数据（t 输出为统一时间轴秒数）
             if (jsonOut) {
-                jsonOut.value = JSON.stringify(all.map(function (s) {
+                const dump = vPts.concat(aPts).map(function (s) {
                     return { t: +s.t.toFixed(3), kbps: +s.kbps.toFixed(1) };
-                }), null, 2);
+                });
+                jsonOut.value = JSON.stringify(dump, null, 2);
             }
         }
 
@@ -1334,6 +1552,15 @@
             return found;
         }
 
+        // 递归匹配：自身匹配 或 任一后代匹配
+        function boxMatches(box, filter) {
+            if ((box.type || '').toLowerCase().indexOf(filter) !== -1) return true;
+            if (box.boxes && box.boxes.length) {
+                return box.boxes.some(function (c) { return boxMatches(c, filter); });
+            }
+            return false;
+        }
+
         function renderBoxTreeWithExpanded(expandedArr) {
             const expandedSet = new Set(expandedArr);
             // 初始渲染（未展开任何项）时默认展开第一层；之后由用户展开/收起状态决定
@@ -1345,7 +1572,7 @@
             const filter = boxFilterText.trim().toLowerCase();
             let boxes = currentBoxTree;
             if (filter) {
-                boxes = currentBoxTree.filter(function (b) { return (b.type || '').toLowerCase().indexOf(filter) !== -1; });
+                boxes = currentBoxTree.filter(function (b) { return boxMatches(b, filter); });
             }
             let html = '';
             boxes.forEach(function (b) { html += boxToRows(b, 0, expandedSet).join(''); });
