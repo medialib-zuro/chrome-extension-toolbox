@@ -333,6 +333,15 @@ body.page-mode .rail .mode-switch input { accent-color: var(--teal); }
 }
 /* 视频解析：内部 .media-layout 控制左右两列布局，外层恢复块流 */
 @media (min-width: 720px) {
+  body.page-mode #tab-time.tab-content.active {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(480px, 1fr));
+    gap: 18px; align-items: start;
+  }
+  body.page-mode #tab-encode.tab-content.active,
+  body.page-mode #tab-json.tab-content.active,
+  body.page-mode #tab-password.tab-content.active {
+    display: grid; grid-template-columns: 1fr; gap: 18px; align-items: start;
+  }
   body.page-mode #tab-media.tab-content.active {
     display: block;
   }
