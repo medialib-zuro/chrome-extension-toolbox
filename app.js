@@ -660,6 +660,63 @@
         }
     });
 
+    // 转义：将输入文本转为 JSON 字符串字面量（含 \" \\ \n 等转义序列）
+    document.getElementById('btn-json-escape').addEventListener('click', function () {
+        const input = jsonInput.value;
+        if (!input) {
+            jsonOutput.value = '';
+            setJsonStatus(_('jsonEmptyHint'), false);
+            return;
+        }
+        try {
+            jsonOutput.value = JSON.stringify(input);
+            jsonOutput.className = '';
+            setJsonStatus(_('jsonValidMsg'), false);
+        } catch (e) {
+            jsonOutput.value = '';
+            jsonOutput.className = 'error';
+            setJsonStatus(_('jsonErrorPrefix') + e.message, true);
+        }
+    });
+
+    // 去转义：将含转义序列的文本还原为原始内容
+    document.getElementById('btn-json-unescape').addEventListener('click', function () {
+        const input = jsonInput.value.trim();
+        if (!input) {
+            jsonOutput.value = '';
+            setJsonStatus(_('jsonEmptyHint'), false);
+            return;
+        }
+        let restored = null;
+        // 情况 1：输入本身是带引号的 JSON 字符串字面量，如 "{\"a\":1}"
+        if (input.charAt(0) === '"' && input.charAt(input.length - 1) === '"') {
+            try {
+                const parsed = JSON.parse(input);
+                if (typeof parsed === 'string') restored = parsed;
+            } catch (e) { /* 继续尝试情况 2 */ }
+        }
+        // 情况 2：输入是不带外层引号的转义内容，如 {\"a\":1}，补上引号再解析
+        if (restored === null) {
+            try {
+                const wrapped = input
+                    .replace(/\\?\r?\n/g, '\\n')
+                    .replace(/\\?\t/g, '\\t')
+                    .replace(/\\?"/g, '\\"');
+                const parsed = JSON.parse('"' + wrapped + '"');
+                if (typeof parsed === 'string') restored = parsed;
+            } catch (e) { /* 保持 null */ }
+        }
+        if (restored === null) {
+            jsonOutput.value = '';
+            jsonOutput.className = 'error';
+            setJsonStatus(_('jsonUnescapeFailed'), true);
+            return;
+        }
+        jsonOutput.value = restored;
+        jsonOutput.className = '';
+        setJsonStatus(_('jsonValidMsg'), false);
+    });
+
     // 回车快捷格式化（Ctrl/Cmd + Enter）
     jsonInput.addEventListener('keydown', function (e) {
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
