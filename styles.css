@@ -433,8 +433,14 @@ body:not(.page-mode) .app { width: 420px; }
 .media-side .media-side-panel > .panel-body::-webkit-scrollbar { width: 7px; }
 .media-side .media-side-panel > .panel-body::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 4px; }
 .media-side .media-side-panel > .panel-body::-webkit-scrollbar-track { background: transparent; }
-/* 左侧文件选择面板：去掉内边距，让拖拽区更贴边紧凑 */
-.media-side-panel:has(#media-drop) > .panel-body { padding: 10px; }
+/* 左侧文件选择面板：去掉内边距，让拖拽区更贴边紧凑；不限制高度，
+   避免拖拽区 + Base64 输入 + 按钮被 240px 上限截断导致按钮不可见 */
+.media-side-panel:has(#media-drop) > .panel-body { padding: 10px; max-height: none; }
+.media-b64 { margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line-2); }
+.media-b64 .sub { margin-bottom: 6px; }
+.media-b64 textarea { margin-bottom: 8px; }
+.media-b64 .btn.block { margin-bottom: 0; }
+#media-b64-input { white-space: pre-wrap; word-break: break-all; overflow-x: hidden; }
 
 /* 右侧主列：自适应铺满，面板纵向堆叠 */
 .media-main {

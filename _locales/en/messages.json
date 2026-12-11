@@ -118,5 +118,10 @@
   "mediaMin": { "message": "Minimum" },
   "mediaBoxTree": { "message": "MP4 Box Structure" },
   "mediaBoxFilter": { "message": "Filter by type (e.g. moov)" },
-  "mediaBoxEmpty": { "message": "Box structure appears after parsing" }
+  "mediaBoxEmpty": { "message": "Box structure appears after parsing" },
+  "mediaBase64Title": { "message": "Or paste Base64" },
+  "mediaBase64Placeholder": { "message": "Paste Base64 of an MP4 / MOV (data: prefix allowed)" },
+  "mediaBase64Parse": { "message": "Parse Base64" },
+  "mediaBase64Empty": { "message": "Please paste Base64 data first." },
+  "mediaBase64Invalid": { "message": "Base64 decode failed: " }
 }

@@ -856,6 +856,8 @@
         const dropEl = document.getElementById('media-drop');
         const fileInput = document.getElementById('media-file');
         const pickBtn = document.getElementById('media-pick');
+        const b64Input = document.getElementById('media-b64-input');
+        const b64Btn = document.getElementById('media-b64-parse');
         const metaEl = document.getElementById('media-meta');
         const containerEl = document.getElementById('media-container');
         const tracksEl = document.getElementById('media-tracks');
@@ -914,6 +916,18 @@
         fileInput.addEventListener('change', function () {
             if (fileInput.files && fileInput.files[0]) handleFile(fileInput.files[0]);
         });
+        if (b64Btn) {
+            b64Btn.addEventListener('click', handleBase64);
+            if (b64Input) {
+                b64Input.addEventListener('keydown', function (e) {
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') handleBase64();
+                });
+                // 粘贴即解析：先放行系统默认粘贴（setTimeout 0），再触发
+                b64Input.addEventListener('paste', function () {
+                    setTimeout(handleBase64, 0);
+                });
+            }
+        }
 
         function showProgress(ratio, label) {
             if (!progressEl) return;
@@ -930,13 +944,64 @@
             progressText.textContent = '';
         }
 
-        function handleFile(file) {
+        function renderMeta(name, size, type) {
+            metaEl.innerHTML =
+                '<div class="kv-row"><dt>' + _('mediaFileName') + '</dt><dd>' + escapeHtml(name) + '</dd></div>' +
+                '<div class="kv-row"><dt>' + _('mediaFileSize') + '</dt><dd>' + fmtSize(size) + '</dd></div>' +
+                '<div class="kv-row"><dt>' + _('mediaFileType') + '</dt><dd>' + (type || '—') + '</dd></div>';
+            metaEl.style.display = 'block';
+        }
+
+        function decodeBase64(raw) {
+            let s = String(raw).trim();
+            let mime = '';
+            let name = 'base64.mp4';
+            const m = /^data:([^;,]+)?(?:;base64)?,([\s\S]*)$/i.exec(s);
+            if (m) {
+                mime = m[1] || '';
+                s = m[2];
+                const ext = (mime.split('/')[1] || '').toLowerCase();
+                if (/^(mp4|mov|m4v|m4a|m4s)$/.test(ext)) name = 'base64.' + ext;
+                else if (ext === 'quicktime') name = 'base64.mov';
+            }
+            s = s.replace(/\s+/g, '');
+            const bin = atob(s);
+            const len = bin.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+            return { bytes: bytes, mime: mime || null, name: name };
+        }
+
+        function resetMediaView() {
             metaEl.innerHTML = '';
             containerEl.innerHTML = '';
             tracksEl.innerHTML = '';
             currentSamples = null;
-            currentFileName = file.name || '';
             hideProgress();
+        }
+
+        function handleBase64() {
+            const raw = b64Input ? b64Input.value : '';
+            if (!raw || !raw.trim()) {
+                showError(_('mediaBase64Empty'));
+                return;
+            }
+            resetMediaView();
+            try {
+                showProgress(0.3, _('mediaProgressParsing'));
+                const dec = decodeBase64(raw);
+                currentFileName = dec.name;
+                renderMeta(dec.name, dec.bytes.byteLength, dec.mime);
+                parseBuffer(dec.bytes, function () { hideProgress(); });
+            } catch (e) {
+                hideProgress();
+                showError(_('mediaBase64Invalid') + (e && e.message ? e.message : e));
+            }
+        }
+
+        function handleFile(file) {
+            resetMediaView();
+            currentFileName = file.name || '';
 
             const name = currentFileName;
             if (!SUPPORTED.test(name) && file.type !== 'video/mp4' && file.type !== 'video/quicktime') {
@@ -944,11 +1009,7 @@
                 return;
             }
 
-            metaEl.innerHTML =
-                '<div class="kv-row"><dt>' + _('mediaFileName') + '</dt><dd>' + escapeHtml(name) + '</dd></div>' +
-                '<div class="kv-row"><dt>' + _('mediaFileSize') + '</dt><dd>' + fmtSize(file.size) + '</dd></div>' +
-                '<div class="kv-row"><dt>' + _('mediaFileType') + '</dt><dd>' + (file.type || '—') + '</dd></div>';
-            metaEl.style.display = 'block';
+            renderMeta(name, file.size, file.type);
 
             // 优先使用流式读取，避免一次性把整份文件读入内存（方案 B）
             if (file.stream && typeof file.stream === 'function') {

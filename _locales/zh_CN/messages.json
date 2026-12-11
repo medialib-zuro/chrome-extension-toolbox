@@ -118,5 +118,10 @@
   "mediaMin": { "message": "谷值码率" },
   "mediaBoxTree": { "message": "MP4 Box 结构" },
   "mediaBoxFilter": { "message": "按类型筛选 (如 moov)" },
-  "mediaBoxEmpty": { "message": "解析文件后显示 box 结构" }
+  "mediaBoxEmpty": { "message": "解析文件后显示 box 结构" },
+  "mediaBase64Title": { "message": "或粘贴 Base64" },
+  "mediaBase64Placeholder": { "message": "粘贴 MP4 / MOV 的 Base64 数据（可带 data: 前缀）" },
+  "mediaBase64Parse": { "message": "解析 Base64" },
+  "mediaBase64Empty": { "message": "请先粘贴 Base64 数据。" },
+  "mediaBase64Invalid": { "message": "Base64 解码失败：" }
 }
